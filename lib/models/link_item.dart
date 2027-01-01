@@ -1,0 +1,424 @@
+import 'dart:convert';
+import 'package:material_ui/material_ui.dart';
+
+class LinkCategory {
+  final String id;
+  final String name;
+  final int colorValue;
+  final String iconKey;
+  final bool isDefault;
+
+  const LinkCategory({
+    required this.id,
+    required this.name,
+    required this.colorValue,
+    required this.iconKey,
+    this.isDefault = false,
+  });
+
+  Color get color => Color(colorValue);
+  IconData get icon => categoryIconForKey(iconKey);
+
+  LinkCategory copyWith({
+    String? id,
+    String? name,
+    int? colorValue,
+    String? iconKey,
+    bool? isDefault,
+  }) {
+    return LinkCategory(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      colorValue: colorValue ?? this.colorValue,
+      iconKey: iconKey ?? this.iconKey,
+      isDefault: isDefault ?? this.isDefault,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'colorValue': colorValue,
+        'iconKey': iconKey,
+        'isDefault': isDefault,
+      };
+
+  factory LinkCategory.fromJson(Map<String, dynamic> json) {
+    return LinkCategory(
+      id: json['id'] as String? ?? 'general',
+      name: json['name'] as String? ?? 'General',
+      colorValue: (json['colorValue'] as num?)?.toInt() ?? 0xFF4F46E5,
+      iconKey: json['iconKey'] as String? ?? 'folder',
+      isDefault: json['isDefault'] as bool? ?? false,
+    );
+  }
+
+  static const List<LinkCategory> defaults = [
+    LinkCategory(
+      id: 'general',
+      name: 'General',
+      colorValue: 0xFF4F46E5,
+      iconKey: 'folder',
+      isDefault: true,
+    ),
+    LinkCategory(
+      id: 'work',
+      name: 'Work',
+      colorValue: 0xFF0284C7,
+      iconKey: 'work',
+      isDefault: true,
+    ),
+    LinkCategory(
+      id: 'study',
+      name: 'Study',
+      colorValue: 0xFF0D9488,
+      iconKey: 'school',
+      isDefault: true,
+    ),
+    LinkCategory(
+      id: 'personal',
+      name: 'Personal',
+      colorValue: 0xFF9333EA,
+      iconKey: 'person',
+      isDefault: true,
+    ),
+    LinkCategory(
+      id: 'entertainment',
+      name: 'Media',
+      colorValue: 0xFFE11D48,
+      iconKey: 'play',
+      isDefault: true,
+    ),
+    LinkCategory(
+      id: 'tools',
+      name: 'Tools',
+      colorValue: 0xFFD97706,
+      iconKey: 'build',
+      isDefault: true,
+    ),
+  ];
+}
+
+const List<int> categoryColorPalette = [
+  0xFF4F46E5, // Indigo
+  0xFF0284C7, // Sky
+  0xFF0D9488, // Teal
+  0xFF16A34A, // Green
+  0xFF9333EA, // Purple
+  0xFFE11D48, // Rose
+  0xFFD97706, // Amber
+  0xFFEA580C, // Orange
+  0xFF475569, // Slate
+];
+
+const Map<String, IconData> categoryIcons = {
+  'folder': Icons.folder_rounded,
+  'work': Icons.work_rounded,
+  'school': Icons.school_rounded,
+  'person': Icons.person_rounded,
+  'play': Icons.play_circle_rounded,
+  'build': Icons.build_rounded,
+  'shopping': Icons.shopping_bag_rounded,
+  'news': Icons.article_rounded,
+  'code': Icons.code_rounded,
+  'star': Icons.star_rounded,
+  'money': Icons.account_balance_wallet_rounded,
+  'globe': Icons.public_rounded,
+};
+
+IconData categoryIconForKey(String key) {
+  return categoryIcons[key] ?? Icons.folder_rounded;
+}
+
+class LinkItem {
+  final String id;
+  final String title;
+  final String url;
+  final String note;
+  final String categoryId;
+  final bool isFavorite;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final int openCount;
+
+  const LinkItem({
+    required this.id,
+    required this.title,
+    required this.url,
+    this.note = '',
+    this.categoryId = 'general',
+    this.isFavorite = false,
+    required this.createdAt,
+    required this.updatedAt,
+    this.openCount = 0,
+  });
+
+  String get displayHost => UrlHelper.hostFromUrl(url);
+
+  LinkItem copyWith({
+    String? id,
+    String? title,
+    String? url,
+    String? note,
+    String? categoryId,
+    bool? isFavorite,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    int? openCount,
+  }) {
+    return LinkItem(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      url: url ?? this.url,
+      note: note ?? this.note,
+      categoryId: categoryId ?? this.categoryId,
+      isFavorite: isFavorite ?? this.isFavorite,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      openCount: openCount ?? this.openCount,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'url': url,
+        'note': note,
+        'categoryId': categoryId,
+        'isFavorite': isFavorite,
+        'createdAt': createdAt.toIso8601String(),
+        'updatedAt': updatedAt.toIso8601String(),
+        'openCount': openCount,
+      };
+
+  factory LinkItem.fromJson(Map<String, dynamic> json) {
+    final now = DateTime.now();
+    final rawUrl = (json['url'] as String? ?? '').trim();
+    final normalized = UrlHelper.normalizeUrl(rawUrl) ?? rawUrl;
+    return LinkItem(
+      id: json['id'] as String? ?? '${now.microsecondsSinceEpoch}',
+      title: (json['title'] as String? ?? '').trim().isEmpty
+          ? UrlHelper.suggestTitleFromUrl(normalized)
+          : (json['title'] as String).trim(),
+      url: normalized,
+      note: (json['note'] as String? ?? '').trim(),
+      categoryId: (json['categoryId'] as String? ?? 'general').trim().isEmpty
+          ? 'general'
+          : (json['categoryId'] as String).trim(),
+      isFavorite: json['isFavorite'] as bool? ?? false,
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? now,
+      updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,
+      openCount: (json['openCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class UrlHelper {
+  static final RegExp _urlInTextRegex = RegExp(
+    r'((?:https?:\/\/|www\.)[^\s<>"\]\)]+)',
+    caseSensitive: false,
+  );
+
+  static final RegExp _bareDomainRegex = RegExp(
+    r'^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?:[\/?#].*)?$',
+  );
+
+  static String? extractFirstUrl(String? text) {
+    if (text == null) return null;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return null;
+
+    final match = _urlInTextRegex.firstMatch(trimmed);
+    if (match != null) {
+      var candidate = match.group(1)!;
+      // Strip trailing punctuation often included when copying sentences.
+      while (candidate.isNotEmpty &&
+          (candidate.endsWith('.') ||
+              candidate.endsWith(',') ||
+              candidate.endsWith(';') ||
+              candidate.endsWith(':') ||
+              candidate.endsWith('!') ||
+              candidate.endsWith('?'))) {
+        candidate = candidate.substring(0, candidate.length - 1);
+      }
+      return normalizeUrl(candidate);
+    }
+
+    if (!trimmed.contains(' ') && _bareDomainRegex.hasMatch(trimmed)) {
+      return normalizeUrl(trimmed);
+    }
+
+    return null;
+  }
+
+  static String? normalizeUrl(String? raw) {
+    if (raw == null) return null;
+    var trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+
+    final lower = trimmed.toLowerCase();
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+      trimmed = 'https://$trimmed';
+    }
+
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return null;
+    if (uri.scheme != 'http' && uri.scheme != 'https') return null;
+    if (!uri.host.contains('.') && uri.host != 'localhost') return null;
+    return uri.toString();
+  }
+
+  static String hostFromUrl(String rawUrl) {
+    final uri = Uri.tryParse(normalizeUrl(rawUrl) ?? rawUrl);
+    if (uri == null || uri.host.isEmpty) return rawUrl;
+    var host = uri.host.toLowerCase();
+    if (host.startsWith('www.')) host = host.substring(4);
+    return host;
+  }
+
+  static String suggestTitleFromUrl(String rawUrl) {
+    final normalized = normalizeUrl(rawUrl) ?? rawUrl;
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || uri.host.isEmpty) return rawUrl;
+    var host = uri.host.toLowerCase();
+    if (host.startsWith('www.')) host = host.substring(4);
+    final parts = host.split('.');
+    final base = parts.isNotEmpty ? parts.first : host;
+    if (base.isEmpty) return host;
+    final formattedHost =
+        base[0].toUpperCase() + (base.length > 1 ? base.substring(1) : '');
+
+    final pathSegments =
+        uri.pathSegments.where((s) => s.trim().isNotEmpty).toList();
+    if (pathSegments.isEmpty) return formattedHost;
+
+    var last = pathSegments.last;
+    last = last.replaceAll(RegExp(r'[-_]+'), ' ').trim();
+    if (last.length > 3 && last.length <= 42) {
+      return '$formattedHost — ${last[0].toUpperCase()}${last.substring(1)}';
+    }
+    return formattedHost;
+  }
+
+  static String compactDisplayUrl(String rawUrl) {
+    final uri = Uri.tryParse(normalizeUrl(rawUrl) ?? rawUrl);
+    if (uri == null) return rawUrl;
+    var host = uri.host;
+    if (host.startsWith('www.')) host = host.substring(4);
+    final path = uri.path == '/' ? '' : uri.path;
+    final combined = '$host$path';
+    if (combined.length > 52) {
+      return '${combined.substring(0, 49)}...';
+    }
+    return combined;
+  }
+
+  static Color avatarColorForHost(String host) {
+    final palette = [
+      const Color(0xFF4F46E5),
+      const Color(0xFF0284C7),
+      const Color(0xFF0D9488),
+      const Color(0xFF9333EA),
+      const Color(0xFFE11D48),
+      const Color(0xFFD97706),
+      const Color(0xFF2563EB),
+      const Color(0xFF059669),
+    ];
+    final hash = host.codeUnits.fold<int>(0, (acc, c) => acc + c * 31);
+    return palette[hash.abs() % palette.length];
+  }
+}
+
+class BackupPayload {
+  final int version;
+  final DateTime exportedAt;
+  final List<LinkCategory> categories;
+  final List<LinkItem> links;
+
+  const BackupPayload({
+    this.version = 1,
+    required this.exportedAt,
+    required this.categories,
+    required this.links,
+  });
+
+  String toPrettyJson() {
+    final data = {
+      'app': 'LinkVault',
+      'version': version,
+      'exportedAt': exportedAt.toIso8601String(),
+      'categories': categories.map((c) => c.toJson()).toList(),
+      'links': links.map((l) => l.toJson()).toList(),
+    };
+    return const JsonEncoder.withIndent('  ').convert(data);
+  }
+
+  static BackupPayload parse(String rawJson) {
+    final decoded = jsonDecode(rawJson);
+    if (decoded is List) {
+      // Support raw array of link items too.
+      final links = decoded
+          .whereType<Map<String, dynamic>>()
+          .map(LinkItem.fromJson)
+          .where((l) => UrlHelper.normalizeUrl(l.url) != null)
+          .toList();
+      return BackupPayload(
+        exportedAt: DateTime.now(),
+        categories: const [],
+        links: links,
+      );
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Invalid backup JSON format');
+    }
+    final rawCategories = decoded['categories'];
+    final rawLinks = decoded['links'];
+    if (rawLinks is! List) {
+      throw const FormatException('Backup file is missing the "links" list');
+    }
+    final categories = rawCategories is List
+        ? rawCategories
+            .whereType<Map<String, dynamic>>()
+            .map(LinkCategory.fromJson)
+            .toList()
+        : <LinkCategory>[];
+    final links = rawLinks
+        .whereType<Map<String, dynamic>>()
+        .map(LinkItem.fromJson)
+        .where((l) => UrlHelper.normalizeUrl(l.url) != null)
+        .toList();
+
+    return BackupPayload(
+      version: (decoded['version'] as num?)?.toInt() ?? 1,
+      exportedAt: DateTime.tryParse(decoded['exportedAt'] as String? ?? '') ??
+          DateTime.now(),
+      categories: categories,
+      links: links,
+    );
+  }
+}
+
+enum LinkSortOrder {
+  favoritesFirst,
+  newest,
+  oldest,
+  alphabetical,
+  mostOpened,
+}
+
+extension LinkSortOrderLabel on LinkSortOrder {
+  String get label {
+    switch (this) {
+      case LinkSortOrder.favoritesFirst:
+        return 'Pinned first';
+      case LinkSortOrder.newest:
+        return 'Newest first';
+      case LinkSortOrder.oldest:
+        return 'Oldest first';
+      case LinkSortOrder.alphabetical:
+        return 'Title A–Z';
+      case LinkSortOrder.mostOpened:
+        return 'Most opened';
+    }
+  }
+}

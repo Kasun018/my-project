@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle translucent rounded vault card -->
+    <path
+        android:fillColor="#26FFFFFF"
+        android:pathData="M36,28h36c4.42,0 8,3.58 8,8v36c0,4.42 -3.58,8 -8,8H36c-4.42,0 -8,-3.58 -8,-8V36c0,-4.42 3.58,-8 8,-8z" />
+    <!-- Crisp diagonal link chain icon -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-45">
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="5.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M48,54 H39 C34.58,54 31,50.42 31,46 C31,41.58 34.58,38 39,38 H48" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="5.5"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M60,38 H69 C73.42,38 77,41.58 77,46 C77,50.42 73.42,54 69,54 H60" />
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="5.5"
+            android:strokeLineCap="round"
+            android:pathData="M44,46 H64" />
+    </group>
+    <!-- Small bookmark accent dot -->
+    <path
+        android:fillColor="#FF5EEAD4"
+        android:pathData="M71,36 m-4.5,0 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0" />
+</vector>
