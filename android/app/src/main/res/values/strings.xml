@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LinkVault</string>
+    <string name="shortcut_quick_save_short">Save Copied</string>
+    <string name="shortcut_quick_save_long">Save copied link</string>
+</resources>

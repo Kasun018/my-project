@@ -1,0 +1,107 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android:
+    name: Build LinkVault APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Flutter 3.50.0
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+
+      - name: Verify Flutter environment
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Prepare versioned APK asset
+        id: version
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          APK_NAME="LinkVault-${TAG}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$APK_NAME"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          ls -lh "$APK_NAME"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.apk_name }}
+          path: ${{ steps.version.outputs.apk_name }}
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          APK_NAME="${{ steps.version.outputs.apk_name }}"
+          NOTES=$(cat <<'EOF'
+          ## LinkVault Android Release
+
+          Save, organize, search, and open your important website links directly in Google Chrome.
+
+          ### Highlights
+          - **Open in Chrome** with one tap (falls back to default browser if Chrome isn't installed)
+          - **Save right when copying a link**:
+            - Share sheet: **Share -> Save to LinkVault**
+            - Text selection popup: **Save to LinkVault**
+            - Auto-detect copied links on app open/resume
+            - Home screen icon shortcut: **Save Copied**
+          - **Categories / Folders** (default + custom colors & icons)
+          - **Search, Sort & Favorites (Pinned links)**
+          - **JSON Backup & Restore** (export/import file or copy/paste JSON)
+          - **Light, Dark & System themes**
+
+          ### Install
+          1. Download the `.apk` file below on your Android phone.
+          2. Open it and allow **Install unknown apps** if prompted.
+          3. Tap **Install** and open **LinkVault**.
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_NAME" --clobber
+          else
+            gh release create "$TAG" "$APK_NAME" \
+              --title "LinkVault $TAG" \
+              --notes "$NOTES"
+          fi
