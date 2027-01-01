@@ -19,6 +19,23 @@ void main() {
       expect(UrlHelper.extractFirstUrl('not a link at all'), isNull);
     });
 
+    test('strips tracking parameters while keeping meaningful query params', () {
+      expect(
+        UrlHelper.hasTrackingParams('https://example.com/post?fbclid=abc123'),
+        isTrue,
+      );
+      expect(
+        UrlHelper.cleanTrackingParams(
+          'https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=tracking123&utm_source=share',
+        ),
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      );
+      expect(
+        UrlHelper.cleanTrackingParams('https://example.com/page?fbclid=xyz'),
+        'https://example.com/page',
+      );
+    });
+
     test('normalizes bare domains and suggests title', () {
       expect(
         UrlHelper.normalizeUrl('example.com'),
@@ -36,8 +53,9 @@ void main() {
   });
 
   group('BackupPayload', () {
-    test('round-trips categories and links as JSON', () {
+    test('round-trips categories, private links, and reminders as JSON', () {
       final now = DateTime.utc(2027, 1, 1);
+      final remind = DateTime.utc(2027, 1, 2, 9, 0);
       final payload = BackupPayload(
         exportedAt: now,
         categories: const [
@@ -51,23 +69,37 @@ void main() {
         links: [
           LinkItem(
             id: '1',
-            title: 'Flutter Docs',
-            url: 'https://docs.flutter.dev',
+            title: 'Bank Portal',
+            url: 'https://bank.example.com',
             note: 'Reference guide',
             categoryId: 'cat_1',
             isFavorite: true,
+            isPrivate: true,
+            reminderAt: remind,
             createdAt: now,
             updatedAt: now,
           ),
         ],
       );
 
-      final parsed = BackupPayload.parse(payload.toPrettyJson());
+      final jsonStr = payload.toPrettyJson();
+      expect(BackupPayload.isEncryptedEnvelope(jsonStr), isFalse);
+
+      final parsed = BackupPayload.parse(jsonStr);
       expect(parsed.categories.length, 1);
       expect(parsed.categories.first.name, 'Banking');
       expect(parsed.links.length, 1);
-      expect(parsed.links.first.title, 'Flutter Docs');
+      expect(parsed.links.first.title, 'Bank Portal');
       expect(parsed.links.first.isFavorite, isTrue);
+      expect(parsed.links.first.isPrivate, isTrue);
+      expect(parsed.links.first.reminderAt, remind);
+    });
+
+    test('detects encrypted backup envelope', () {
+      expect(
+        BackupPayload.isEncryptedEnvelope('{"app":"LinkVault","encrypted":true}'),
+        isTrue,
+      );
     });
   });
 
@@ -91,6 +123,7 @@ void main() {
       find.byType(TextFormField).at(1),
       'Flutter Home',
     );
+    await tester.ensureVisible(find.text('Save Link'));
     await tester.tap(find.text('Save Link'));
     await tester.pumpAndSettle();
 

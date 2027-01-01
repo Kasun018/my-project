@@ -9,6 +9,8 @@ class LinkCard extends StatelessWidget {
   final VoidCallback onOpenChrome;
   final VoidCallback onOpenDefaultBrowser;
   final VoidCallback onToggleFavorite;
+  final VoidCallback onTogglePrivate;
+  final VoidCallback onSetReminder;
   final VoidCallback onCopyUrl;
   final VoidCallback onShare;
   final VoidCallback onEdit;
@@ -23,11 +25,27 @@ class LinkCard extends StatelessWidget {
     required this.onOpenChrome,
     required this.onOpenDefaultBrowser,
     required this.onToggleFavorite,
+    required this.onTogglePrivate,
+    required this.onSetReminder,
     required this.onCopyUrl,
     required this.onShare,
     required this.onEdit,
     required this.onDelete,
   });
+
+  String _formatReminder(DateTime dt) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final targetDay = DateTime(dt.year, dt.month, dt.day);
+    final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final minute = dt.minute.toString().padLeft(2, '0');
+    final amPm = dt.hour >= 12 ? 'PM' : 'AM';
+    final timeStr = '$hour12:$minute $amPm';
+    final diff = targetDay.difference(today).inDays;
+    if (diff == 0) return 'Today $timeStr';
+    if (diff == 1) return 'Tomorrow $timeStr';
+    return '${dt.month}/${dt.day} $timeStr';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +55,7 @@ class LinkCard extends StatelessWidget {
     final avatarColor = UrlHelper.avatarColorForHost(host);
     final initial = host.isNotEmpty ? host[0].toUpperCase() : 'L';
     final compactUrl = UrlHelper.compactDisplayUrl(item.url);
+    final faviconUrl = UrlHelper.faviconUrl(item.url);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -64,29 +83,60 @@ class LinkCard extends StatelessWidget {
                       ),
                     ),
                     alignment: Alignment.center,
-                    child: Text(
-                      initial,
-                      style: TextStyle(
-                        color: isDark ? Colors.white : avatarColor,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 18,
-                      ),
-                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: faviconUrl.isNotEmpty
+                        ? Image.network(
+                            faviconUrl,
+                            width: 24,
+                            height: 24,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => Text(
+                              initial,
+                              style: TextStyle(
+                                color: isDark ? Colors.white : avatarColor,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 18,
+                              ),
+                            ),
+                          )
+                        : Text(
+                            initial,
+                            style: TextStyle(
+                              color: isDark ? Colors.white : avatarColor,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 18,
+                            ),
+                          ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          item.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            height: 1.25,
-                            fontSize: 15,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                item.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.25,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                            if (item.isPrivate)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Icon(
+                                  Icons.lock_rounded,
+                                  size: 15,
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
+                          ],
                         ),
                         const SizedBox(height: 3),
                         Text(
@@ -128,6 +178,10 @@ class LinkCard extends StatelessWidget {
                           onOpenChrome();
                         case 'browser':
                           onOpenDefaultBrowser();
+                        case 'reminder':
+                          onSetReminder();
+                        case 'private':
+                          onTogglePrivate();
                         case 'copy':
                           onCopyUrl();
                         case 'share':
@@ -156,6 +210,35 @@ class LinkCard extends StatelessWidget {
                             Icon(Icons.language_rounded, size: 19),
                             SizedBox(width: 10),
                             Text('Open in Default Browser'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'reminder',
+                        child: Row(
+                          children: [
+                            const Icon(Icons.notifications_active_outlined, size: 19),
+                            const SizedBox(width: 10),
+                            Text(item.hasActiveReminder
+                                ? 'Edit / Clear reminder'
+                                : 'Remind me later'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'private',
+                        child: Row(
+                          children: [
+                            Icon(
+                              item.isPrivate
+                                  ? Icons.lock_open_rounded
+                                  : Icons.lock_outline_rounded,
+                              size: 19,
+                            ),
+                            const SizedBox(width: 10),
+                            Text(item.isPrivate
+                                ? 'Move out of Private'
+                                : 'Move to Private Vault'),
                           ],
                         ),
                       ),
@@ -263,6 +346,41 @@ class LinkCard extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (item.hasActiveReminder) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.secondary
+                              .withValues(alpha: isDark ? 0.22 : 0.12),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.alarm_rounded,
+                              size: 12,
+                              color: theme.colorScheme.secondary,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _formatReminder(item.reminderAt!),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? Colors.white
+                                    : theme.colorScheme.secondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const Spacer(),
                     IconButton(
                       visualDensity: VisualDensity.compact,

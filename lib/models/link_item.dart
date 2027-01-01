@@ -137,6 +137,8 @@ class LinkItem {
   final String note;
   final String categoryId;
   final bool isFavorite;
+  final bool isPrivate;
+  final DateTime? reminderAt;
   final DateTime createdAt;
   final DateTime updatedAt;
   final int openCount;
@@ -148,12 +150,17 @@ class LinkItem {
     this.note = '',
     this.categoryId = 'general',
     this.isFavorite = false,
+    this.isPrivate = false,
+    this.reminderAt,
     required this.createdAt,
     required this.updatedAt,
     this.openCount = 0,
   });
 
   String get displayHost => UrlHelper.hostFromUrl(url);
+
+  bool get hasActiveReminder =>
+      reminderAt != null && reminderAt!.isAfter(DateTime.now());
 
   LinkItem copyWith({
     String? id,
@@ -162,6 +169,9 @@ class LinkItem {
     String? note,
     String? categoryId,
     bool? isFavorite,
+    bool? isPrivate,
+    DateTime? reminderAt,
+    bool clearReminder = false,
     DateTime? createdAt,
     DateTime? updatedAt,
     int? openCount,
@@ -173,6 +183,8 @@ class LinkItem {
       note: note ?? this.note,
       categoryId: categoryId ?? this.categoryId,
       isFavorite: isFavorite ?? this.isFavorite,
+      isPrivate: isPrivate ?? this.isPrivate,
+      reminderAt: clearReminder ? null : (reminderAt ?? this.reminderAt),
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       openCount: openCount ?? this.openCount,
@@ -186,6 +198,8 @@ class LinkItem {
         'note': note,
         'categoryId': categoryId,
         'isFavorite': isFavorite,
+        'isPrivate': isPrivate,
+        'reminderAt': reminderAt?.toIso8601String(),
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         'openCount': openCount,
@@ -206,6 +220,8 @@ class LinkItem {
           ? 'general'
           : (json['categoryId'] as String).trim(),
       isFavorite: json['isFavorite'] as bool? ?? false,
+      isPrivate: json['isPrivate'] as bool? ?? false,
+      reminderAt: DateTime.tryParse(json['reminderAt'] as String? ?? ''),
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? now,
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,
       openCount: (json['openCount'] as num?)?.toInt() ?? 0,
@@ -223,6 +239,74 @@ class UrlHelper {
     r'^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?:[\/?#].*)?$',
   );
 
+  static const Set<String> _trackingParams = {
+    'fbclid',
+    'gclid',
+    'dclid',
+    'gbraid',
+    'wbraid',
+    'msclkid',
+    'igshid',
+    'si',
+    'mc_cid',
+    'mc_eid',
+    'ref_src',
+    'ref_url',
+    '_hsenc',
+    '_hsmi',
+    'vero_id',
+    'yclid',
+    'spm',
+    'scm',
+    'share_app_id',
+    'is_from_webapp',
+    'sender_device',
+  };
+
+  static bool isTrackingParam(String key) {
+    final lower = key.toLowerCase();
+    return lower.startsWith('utm_') || _trackingParams.contains(lower);
+  }
+
+  static bool hasTrackingParams(String rawUrl) {
+    final uri = Uri.tryParse(normalizeUrl(rawUrl) ?? rawUrl);
+    if (uri == null || uri.queryParameters.isEmpty) return false;
+    return uri.queryParameters.keys.any(isTrackingParam);
+  }
+
+  static String cleanTrackingParams(String rawUrl) {
+    final normalized = normalizeUrl(rawUrl) ?? rawUrl;
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || uri.queryParametersAll.isEmpty) return normalized;
+
+    final filtered = <String, List<String>>{};
+    var removedAny = false;
+    uri.queryParametersAll.forEach((key, values) {
+      if (isTrackingParam(key)) {
+        removedAny = true;
+      } else {
+        filtered[key] = values;
+      }
+    });
+
+    if (!removedAny) return normalized;
+
+    if (filtered.isEmpty) {
+      return uri.replace(query: '').toString().replaceFirst(RegExp(r'\?$'), '');
+    }
+
+    final cleanUri = Uri(
+      scheme: uri.scheme,
+      userInfo: uri.userInfo,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: uri.path,
+      queryParameters: filtered,
+      fragment: uri.fragment.isEmpty ? null : uri.fragment,
+    );
+    return cleanUri.toString();
+  }
+
   static String? extractFirstUrl(String? text) {
     if (text == null) return null;
     final trimmed = text.trim();
@@ -231,7 +315,6 @@ class UrlHelper {
     final match = _urlInTextRegex.firstMatch(trimmed);
     if (match != null) {
       var candidate = match.group(1)!;
-      // Strip trailing punctuation often included when copying sentences.
       while (candidate.isNotEmpty &&
           (candidate.endsWith('.') ||
               candidate.endsWith(',') ||
@@ -274,6 +357,12 @@ class UrlHelper {
     var host = uri.host.toLowerCase();
     if (host.startsWith('www.')) host = host.substring(4);
     return host;
+  }
+
+  static String faviconUrl(String rawUrl) {
+    final host = hostFromUrl(rawUrl);
+    if (host.isEmpty || host == 'localhost') return '';
+    return 'https://www.google.com/s2/favicons?domain=$host&sz=64';
   }
 
   static String suggestTitleFromUrl(String rawUrl) {
@@ -336,11 +425,20 @@ class BackupPayload {
   final List<LinkItem> links;
 
   const BackupPayload({
-    this.version = 1,
+    this.version = 2,
     required this.exportedAt,
     required this.categories,
     required this.links,
   });
+
+  static bool isEncryptedEnvelope(String rawJson) {
+    try {
+      final decoded = jsonDecode(rawJson);
+      return decoded is Map<String, dynamic> && decoded['encrypted'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   String toPrettyJson() {
     final data = {
@@ -356,7 +454,6 @@ class BackupPayload {
   static BackupPayload parse(String rawJson) {
     final decoded = jsonDecode(rawJson);
     if (decoded is List) {
-      // Support raw array of link items too.
       final links = decoded
           .whereType<Map<String, dynamic>>()
           .map(LinkItem.fromJson)
@@ -419,6 +516,36 @@ extension LinkSortOrderLabel on LinkSortOrder {
         return 'Title A–Z';
       case LinkSortOrder.mostOpened:
         return 'Most opened';
+    }
+  }
+}
+
+enum AutoLockTimeout {
+  immediately,
+  oneMinute,
+  fiveMinutes,
+}
+
+extension AutoLockTimeoutLabel on AutoLockTimeout {
+  String get label {
+    switch (this) {
+      case AutoLockTimeout.immediately:
+        return 'Immediately';
+      case AutoLockTimeout.oneMinute:
+        return 'After 1 minute';
+      case AutoLockTimeout.fiveMinutes:
+        return 'After 5 minutes';
+    }
+  }
+
+  Duration get duration {
+    switch (this) {
+      case AutoLockTimeout.immediately:
+        return Duration.zero;
+      case AutoLockTimeout.oneMinute:
+        return const Duration(minutes: 1);
+      case AutoLockTimeout.fiveMinutes:
+        return const Duration(minutes: 5);
     }
   }
 }

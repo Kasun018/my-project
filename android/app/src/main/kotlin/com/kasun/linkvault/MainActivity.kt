@@ -1,23 +1,36 @@
 package com.kasun.linkvault
 
+import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import io.flutter.embedding.android.FlutterActivity
+import android.view.WindowManager
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val CHANNEL = "com.kasun.linkvault/native"
         private const val REQ_EXPORT_JSON = 4101
         private const val REQ_IMPORT_JSON = 4102
+        private const val REQ_NOTIFICATION_PERMISSION = 4103
         const val ACTION_QUICK_SAVE_CLIPBOARD = "com.kasun.linkvault.QUICK_SAVE_CLIPBOARD"
+        const val ACTION_OPEN_REMINDER_LINK = "com.kasun.linkvault.OPEN_REMINDER_LINK"
     }
 
     private var methodChannel: MethodChannel? = null
@@ -25,6 +38,7 @@ class MainActivity : FlutterActivity() {
     private var pendingExportResult: MethodChannel.Result? = null
     private var pendingExportContent: String? = null
     private var pendingImportResult: MethodChannel.Result? = null
+    private var pendingPermissionResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,8 +86,220 @@ class MainActivity : FlutterActivity() {
                 "importJsonFile" -> {
                     startImportJson(result)
                 }
+                "setPrivacyScreen" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    runOnUiThread {
+                        if (enabled) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        }
+                    }
+                    result.success(true)
+                }
+                "canAuthenticate" -> {
+                    result.success(canAuthenticateDevice())
+                }
+                "authenticate" -> {
+                    val title = call.argument<String>("title") ?: "Unlock LinkVault"
+                    val subtitle = call.argument<String>("subtitle") ?: "Verify your identity to continue"
+                    runOnUiThread {
+                        authenticateDevice(title, subtitle, result)
+                    }
+                }
+                "encryptLocal" -> {
+                    val plain = call.argument<String>("plainText") ?: ""
+                    try {
+                        result.success(CryptoHelper.encryptLocal(plain))
+                    } catch (e: Exception) {
+                        result.error("ENCRYPT_ERROR", e.localizedMessage, null)
+                    }
+                }
+                "decryptLocal" -> {
+                    val cipher = call.argument<String>("cipherText") ?: ""
+                    try {
+                        result.success(CryptoHelper.decryptLocal(cipher))
+                    } catch (e: Exception) {
+                        result.error("DECRYPT_ERROR", e.localizedMessage, null)
+                    }
+                }
+                "encryptBackup" -> {
+                    val plain = call.argument<String>("plainText") ?: ""
+                    val passphrase = call.argument<String>("passphrase") ?: ""
+                    if (passphrase.length < 4) {
+                        result.error("WEAK_PASSPHRASE", "Passphrase must be at least 4 characters", null)
+                    } else {
+                        try {
+                            result.success(CryptoHelper.encryptWithPassphrase(plain, passphrase))
+                        } catch (e: Exception) {
+                            result.error("ENCRYPT_ERROR", e.localizedMessage, null)
+                        }
+                    }
+                }
+                "decryptBackup" -> {
+                    val cipher = call.argument<String>("cipherText") ?: ""
+                    val passphrase = call.argument<String>("passphrase") ?: ""
+                    try {
+                        result.success(CryptoHelper.decryptWithPassphrase(cipher, passphrase))
+                    } catch (e: Exception) {
+                        result.error("DECRYPT_ERROR", "Wrong passphrase or corrupted backup", null)
+                    }
+                }
+                "requestNotificationPermission" -> {
+                    requestNotificationPermission(result)
+                }
+                "scheduleReminder" -> {
+                    val id = call.argument<String>("id") ?: ""
+                    val title = call.argument<String>("title") ?: "Saved Link"
+                    val url = call.argument<String>("url") ?: ""
+                    val triggerAtMs = (call.argument<Number>("triggerAtMs") ?: 0L).toLong()
+                    val isPrivate = call.argument<Boolean>("isPrivate") ?: false
+                    scheduleReminder(id, title, url, triggerAtMs, isPrivate)
+                    result.success(true)
+                }
+                "cancelReminder" -> {
+                    val id = call.argument<String>("id") ?: ""
+                    cancelReminder(id)
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun canAuthenticateDevice(): Boolean {
+        val manager = BiometricManager.from(this)
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        return manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun authenticateDevice(
+        title: String,
+        subtitle: String,
+        result: MethodChannel.Result
+    ) {
+        if (!canAuthenticateDevice()) {
+            result.success(
+                mapOf(
+                    "success" to false,
+                    "error" to "No fingerprint, face, or screen lock is set on this device"
+                )
+            )
+            return
+        }
+
+        val executor = ContextCompat.getMainExecutor(this)
+        var replied = false
+        val prompt = BiometricPrompt(
+            this,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(authResult: BiometricPrompt.AuthenticationResult) {
+                    if (!replied) {
+                        replied = true
+                        result.success(mapOf("success" to true, "error" to null))
+                    }
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (!replied) {
+                        replied = true
+                        result.success(mapOf("success" to false, "error" to errString.toString()))
+                    }
+                }
+            }
+        )
+
+        val promptInfo = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            )
+            .build()
+
+        prompt.authenticate(promptInfo)
+    }
+
+    private fun requestNotificationPermission(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            result.success(true)
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            result.success(true)
+            return
+        }
+        pendingPermissionResult = result
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            REQ_NOTIFICATION_PERMISSION
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIFICATION_PERMISSION) {
+            val callback = pendingPermissionResult
+            pendingPermissionResult = null
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            callback?.success(granted)
+        }
+    }
+
+    private fun scheduleReminder(
+        id: String,
+        title: String,
+        url: String,
+        triggerAtMs: Long,
+        isPrivate: Boolean
+    ) {
+        if (id.isEmpty() || url.isEmpty() || triggerAtMs <= System.currentTimeMillis()) return
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(this, ReminderReceiver::class.java).apply {
+            putExtra(ReminderReceiver.EXTRA_LINK_ID, id)
+            putExtra(ReminderReceiver.EXTRA_TITLE, title)
+            putExtra(ReminderReceiver.EXTRA_URL, url)
+            putExtra(ReminderReceiver.EXTRA_IS_PRIVATE, isPrivate)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            this,
+            id.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        alarmManager.setAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            triggerAtMs,
+            pendingIntent
+        )
+    }
+
+    private fun cancelReminder(id: String) {
+        if (id.isEmpty()) return
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(this, ReminderReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            this,
+            id.hashCode(),
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pendingIntent != null) {
+            alarmManager.cancel(pendingIntent)
+            pendingIntent.cancel()
         }
     }
 
@@ -149,6 +375,19 @@ class MainActivity : FlutterActivity() {
         if (intent == null) return null
         return when (intent.action) {
             ACTION_QUICK_SAVE_CLIPBOARD -> mapOf("type" to "quick_save_clipboard")
+            ACTION_OPEN_REMINDER_LINK -> {
+                val url = intent.getStringExtra(ReminderReceiver.EXTRA_URL)?.trim().orEmpty()
+                val linkId = intent.getStringExtra(ReminderReceiver.EXTRA_LINK_ID)?.trim().orEmpty()
+                val isPrivate = intent.getBooleanExtra(ReminderReceiver.EXTRA_IS_PRIVATE, false)
+                if (url.isNotEmpty()) {
+                    mapOf(
+                        "type" to "open_reminder",
+                        "text" to url,
+                        "linkId" to linkId,
+                        "isPrivate" to isPrivate.toString()
+                    )
+                } else null
+            }
             Intent.ACTION_SEND -> {
                 if (intent.type?.startsWith("text/") == true) {
                     val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
