@@ -1,0 +1,11 @@
+{
+  "name": "pulseremind",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Smart browser extension reminders with auto-open & auto-play, installed-app-only native launch, optional thumbnails, checklists, snooze, and quiet hours.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build:release": "bash scripts/build_release.sh"
+  }
+}

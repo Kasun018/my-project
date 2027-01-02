@@ -1,0 +1,9 @@
+{
+  "name": "com.pulseremind.host",
+  "description": "PulseRemind optional OS app detector and launcher (Spotify, YouTube PWA, VLC, Zoom, Teams, Discord, etc.)",
+  "path": "REPLACE_WITH_HOST_PATH",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://REPLACE_WITH_EXTENSION_ID/"
+  ]
+}

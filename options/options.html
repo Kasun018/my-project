@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseRemind Settings</title>
+  <link rel="stylesheet" href="../styles/tokens.css" />
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="page-header">
+      <div class="brand-lockup">
+        <img src="../icons/icon48.png" alt="PulseRemind" />
+        <div>
+          <h1>PulseRemind Settings</h1>
+          <p>Auto-open, playback routing, installed apps, thumbnails, and quiet hours.</p>
+        </div>
+      </div>
+      <div id="saveBadge" class="badge badge-low hidden">Saved</div>
+    </header>
+
+    <!-- Quick Stats -->
+    <section class="stats-strip">
+      <div class="stat-tile">
+        <span class="stat-val" id="statCompleted">0</span>
+        <span class="stat-lbl">Completed</span>
+      </div>
+      <div class="stat-tile">
+        <span class="stat-val" id="statOpened">0</span>
+        <span class="stat-lbl">Auto-Opened</span>
+      </div>
+      <div class="stat-tile">
+        <span class="stat-val" id="statNative">0</span>
+        <span class="stat-lbl">App Launches</span>
+      </div>
+    </section>
+
+    <!-- Appearance & Thumbnails -->
+    <section class="panel">
+      <h2>Display &amp; Thumbnails</h2>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Show Thumbnails</div>
+          <div class="setting-desc">Display YouTube, Spotify cover art, favicons, and custom image previews on reminder cards and alarms.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="showThumbnails" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Theme</div>
+          <div class="setting-desc">Match your system appearance or lock light/dark mode.</div>
+        </div>
+        <select id="theme" class="select w-auto">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- Smart App Routing -->
+    <section class="panel">
+      <div class="panel-head-row">
+        <div>
+          <h2>Installed Apps &amp; Playback Routing</h2>
+          <p class="panel-sub">Open in the desktop app <strong>only if installed</strong>—otherwise automatically open and play in your browser.</p>
+        </div>
+        <button id="scanCompanionBtn" class="btn btn-secondary btn-sm" type="button">Check App Helper</button>
+      </div>
+
+      <div id="companionCard" class="companion-card">
+        <div>
+          <div class="setting-title" id="companionTitle">Optional OS App Helper: Not connected</div>
+          <div class="setting-desc" id="companionDesc">
+            Without the helper, PulseRemind uses the checkboxes below plus a smart fallback timer. Install the optional helper from the <code>companion/</code> folder for real automatic OS detection and desktop media play control.
+          </div>
+        </div>
+        <span id="companionBadge" class="badge">Manual mode</span>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Prefer native app when installed</div>
+          <div class="setting-desc">For Spotify, YouTube, Zoom, Discord, etc., launch the app if installed; otherwise fall back to browser + auto-play.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="preferNativeApps" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Use OS App Helper when available</div>
+          <div class="setting-desc">Query the local <code>com.pulseremind.host</code> helper before opening links.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="useCompanion" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+
+      <div class="apps-grid" id="appsGrid"></div>
+    </section>
+
+    <!-- Behavior & Sound -->
+    <section class="panel">
+      <h2>Reminders, Sound &amp; Safety</h2>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Default trigger action</div>
+          <div class="setting-desc">Choose what happens when a reminder with a link goes off.</div>
+        </div>
+        <select id="defaultAction" class="select w-auto">
+          <option value="auto_open_play">Auto-open &amp; play</option>
+          <option value="ask">Ask before opening</option>
+          <option value="notify_only">Notify only</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Missed reminder catch-up</div>
+          <div class="setting-desc">When reopening the browser, group overdue reminders on one screen instead of opening many tabs at once.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="missedCatchUpMode" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Default alert sound</div>
+          <div class="setting-desc">Synthesized locally via Web Audio API (no external audio downloads).</div>
+        </div>
+        <div class="inline-row">
+          <select id="defaultSound" class="select w-auto">
+            <option value="chime">Soft Chime</option>
+            <option value="bell">Clear Bell</option>
+            <option value="pulse">Active Pulse</option>
+            <option value="urgent">Urgent Alert</option>
+            <option value="none">Silent</option>
+          </select>
+          <button id="testSoundBtn" class="btn btn-secondary btn-sm" type="button">Play</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Enable alert sounds</div>
+          <div class="setting-desc">Play sound on alarm and ask-before-open screens.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="soundEnabled" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Default pre-reminder warning</div>
+          <div class="setting-desc">Optional advance notification before a scheduled reminder fires.</div>
+        </div>
+        <select id="preReminderMinutes" class="select w-auto">
+          <option value="0">None</option>
+          <option value="5">5 min before</option>
+          <option value="10">10 min before</option>
+          <option value="15">15 min before</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- Quiet Hours / DND -->
+    <section class="panel">
+      <h2>Quiet Hours (Do Not Disturb)</h2>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Enable Quiet Hours</div>
+          <div class="setting-desc">Hold auto-open tabs in your missed queue during sleep or focus hours.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="dndEnabled" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Window</div>
+          <div class="setting-desc">Supports overnight ranges (e.g., 22:00 to 07:00).</div>
+        </div>
+        <div class="inline-row">
+          <input id="dndStart" type="time" class="input w-auto" />
+          <span>to</span>
+          <input id="dndEnd" type="time" class="input w-auto" />
+        </div>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Allow High-priority reminders during Quiet Hours</div>
+          <div class="setting-desc">Urgent reminders still trigger normally.</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="dndAllowHigh" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Backup & Export -->
+    <section class="panel">
+      <h2>Backup &amp; Restore</h2>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Export / Import JSON</div>
+          <div class="setting-desc">Back up all reminders, templates, history, and settings to a file.</div>
+        </div>
+        <div class="inline-row">
+          <button id="exportBtn" class="btn btn-secondary btn-sm" type="button">Export Backup</button>
+          <label class="btn btn-secondary btn-sm" style="cursor:pointer">
+            Import Backup
+            <input id="importFile" type="file" accept="application/json" hidden />
+          </label>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

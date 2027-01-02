@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PulseRemind</title>
+  <link rel="stylesheet" href="../styles/tokens.css" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="header">
+      <div class="brand">
+        <img src="../icons/icon32.png" alt="PulseRemind" class="brand-icon" />
+        <div class="brand-copy">
+          <h1>PulseRemind</h1>
+          <span id="statusLine" class="status-line">Smart reminders ready</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="thumbToggleBtn" class="icon-btn active" type="button" title="Toggle thumbnails">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+        </button>
+        <button id="themeToggleBtn" class="icon-btn" type="button" title="Switch theme">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button id="settingsBtn" class="icon-btn" type="button" title="Settings & Installed Apps">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <button id="newReminderBtn" class="btn btn-primary btn-sm" type="button">+ New</button>
+      </div>
+    </header>
+
+    <!-- Missed Banner -->
+    <div id="missedBanner" class="missed-banner hidden">
+      <span id="missedText">1 missed reminder</span>
+      <button id="reviewMissedBtn" class="btn btn-sm btn-danger" type="button">Review</button>
+    </div>
+
+    <!-- Natural Language Quick-Add Bar -->
+    <section class="quick-add">
+      <form id="quickAddForm" class="quick-add-form">
+        <input
+          id="quickAddInput"
+          type="text"
+          class="input quick-input"
+          placeholder='Try: "Play focus mix in 15 min" or paste a URL…'
+          autocomplete="off"
+        />
+        <button type="submit" class="btn btn-primary btn-sm">Add</button>
+      </form>
+      <div id="quickPreview" class="quick-preview hidden"></div>
+      <div class="preset-row">
+        <button type="button" class="chip" data-preset="5m">+5m</button>
+        <button type="button" class="chip" data-preset="15m">+15m</button>
+        <button type="button" class="chip" data-preset="25m">25m Focus</button>
+        <button type="button" class="chip" data-preset="60m">+1h</button>
+        <button type="button" class="chip chip-muted" id="useCurrentTabBtn" title="Attach active browser tab URL">+ Current Tab</button>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs & Search -->
+    <div class="nav-row">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="upcoming">Upcoming</button>
+        <button type="button" class="tab" data-tab="today">Today</button>
+        <button type="button" class="tab" data-tab="templates">Templates</button>
+        <button type="button" class="tab" data-tab="history">History</button>
+      </div>
+    </div>
+
+    <div id="searchWrap" class="search-wrap">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="searchInput" type="search" placeholder="Search reminders, notes, or categories…" />
+    </div>
+
+    <!-- Main Scroll Area -->
+    <main id="listContainer" class="list-container"></main>
+
+    <!-- Toast Feedback -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <!-- Add / Edit Modal -->
+  <div id="editorModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="editorTitle">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="editorTitle">New Reminder</h2>
+        <button id="closeEditorBtn" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <form id="editorForm" class="modal-body">
+        <input type="hidden" id="editId" />
+
+        <div class="field">
+          <label class="field-label" for="editTitle">Title</label>
+          <input id="editTitle" class="input" type="text" required placeholder="e.g. Morning workout playlist or Team standup" />
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label class="field-label" for="editWhen">Date &amp; Time</label>
+            <input id="editWhen" class="input" type="datetime-local" required />
+          </div>
+          <div class="field">
+            <label class="field-label" for="editPriority">Priority</label>
+            <select id="editPriority" class="select">
+              <option value="low">Low</option>
+              <option value="medium" selected>Medium</option>
+              <option value="high">High (Urgent)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="mini-chips">
+          <button type="button" class="chip" data-offset="2">+2m</button>
+          <button type="button" class="chip" data-offset="10">+10m</button>
+          <button type="button" class="chip" data-offset="30">+30m</button>
+          <button type="button" class="chip" data-offset="60">+1h</button>
+          <button type="button" class="chip" data-offset="tomorrow9">Tomorrow 9am</button>
+        </div>
+
+        <div class="field">
+          <div class="label-row">
+            <label class="field-label" for="editUrl">Link / Media URL (optional)</label>
+            <button type="button" id="fillCurrentTabBtn" class="text-link">Use current tab</button>
+          </div>
+          <input id="editUrl" class="input" type="text" placeholder="YouTube, Spotify, Zoom, MP3, or any URL…" />
+          <div id="detectedAppPill" class="detected-pill hidden"></div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label class="field-label" for="editActionMode">When Triggered</label>
+            <select id="editActionMode" class="select">
+              <option value="auto_open_play">Auto-open &amp; play</option>
+              <option value="ask">Ask before opening</option>
+              <option value="notify_only">Notify only</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="editAppMode">Open Target</label>
+            <select id="editAppMode" class="select">
+              <option value="auto">Smart (app if installed)</option>
+              <option value="browser">Always browser + play</option>
+              <option value="app">Try native app first</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Thumbnail section -->
+        <div class="sub-panel">
+          <div class="label-row">
+            <span class="field-label" style="margin:0">Thumbnail Preview</span>
+            <select id="editThumbMode" class="select select-compact">
+              <option value="auto">Follow global</option>
+              <option value="show">Always show</option>
+              <option value="hide">Hide</option>
+            </select>
+          </div>
+          <div class="thumb-controls">
+            <div id="thumbPreviewBox" class="thumb-preview-box hidden">
+              <img id="thumbPreviewImg" alt="Thumbnail preview" />
+              <button type="button" id="clearThumbBtn" class="thumb-clear" title="Remove custom thumbnail">✕</button>
+            </div>
+            <div class="thumb-inputs">
+              <input id="editThumbUrl" class="input" type="text" placeholder="Custom image URL (or auto-detected)" />
+              <label class="btn btn-secondary btn-sm file-btn">
+                Upload image
+                <input id="editThumbFile" type="file" accept="image/*" hidden />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label class="field-label" for="editRepeat">Repeat</label>
+            <select id="editRepeat" class="select">
+              <option value="none">Once</option>
+              <option value="minutes">Every X min</option>
+              <option value="hourly">Every X hrs</option>
+              <option value="daily">Daily</option>
+              <option value="weekdays">Weekdays</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+            </select>
+          </div>
+          <div class="field" id="intervalField">
+            <label class="field-label" for="editInterval">Interval</label>
+            <input id="editInterval" class="input" type="number" min="1" max="365" value="1" />
+          </div>
+          <div class="field">
+            <label class="field-label" for="editCategory">Category</label>
+            <select id="editCategory" class="select"></select>
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label class="field-label" for="editPreMin">Pre-alert</label>
+            <select id="editPreMin" class="select">
+              <option value="0">None</option>
+              <option value="5">5 min before</option>
+              <option value="10">10 min before</option>
+              <option value="15">15 min before</option>
+              <option value="30">30 min before</option>
+            </select>
+          </div>
+          <div class="field">
+            <div class="label-row">
+              <label class="field-label" for="editSound" style="margin:0">Alert Sound</label>
+              <button type="button" id="previewSoundBtn" class="text-link">Test</button>
+            </div>
+            <select id="editSound" class="select">
+              <option value="default">Default</option>
+              <option value="chime">Soft Chime</option>
+              <option value="bell">Clear Bell</option>
+              <option value="pulse">Active Pulse</option>
+              <option value="urgent">Urgent Alert</option>
+              <option value="none">Silent</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="nag-row">
+          <label class="switch">
+            <input type="checkbox" id="editNag" />
+            <span class="switch-track"></span>
+            <span class="switch-text">Persistent nag mode (repeat until marked Done)</span>
+          </label>
+          <input id="editNagInterval" class="input nag-min hidden" type="number" min="1" max="60" value="5" title="Repeat every X minutes" />
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="editNotes">Notes / Quick Snippet</label>
+          <textarea id="editNotes" class="textarea" placeholder="Talking points, steps, or text to remember…"></textarea>
+        </div>
+
+        <!-- Checklist builder -->
+        <div class="sub-panel">
+          <div class="label-row">
+            <span class="field-label" style="margin:0">Checklist / Subtasks</span>
+            <span id="checklistCountLabel" class="muted-small">0 items</span>
+          </div>
+          <div id="checklistEditorList" class="checklist-editor-list"></div>
+          <div class="checklist-add-row">
+            <input id="newCheckItemInput" class="input" type="text" placeholder="Add subtask and press Enter…" />
+            <button type="button" id="addCheckItemBtn" class="btn btn-secondary btn-sm">Add</button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="saveAsTemplateBtn" class="btn btn-ghost btn-sm">Save Template</button>
+          <div class="footer-right">
+            <button type="button" id="cancelEditorBtn" class="btn btn-secondary">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Reminder</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
