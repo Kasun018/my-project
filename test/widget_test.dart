@@ -264,7 +264,7 @@ void main() {
 
     // Sheet remains visible after toggling.
     expect(find.text('Settings'), findsOneWidget);
-    final footer = find.text('LinkVault v1.3.0 · Encrypted on your phone');
+    final footer = find.text('LinkVault v1.3.1 · Encrypted on your phone');
     await tester.scrollUntilVisible(
       footer,
       300,

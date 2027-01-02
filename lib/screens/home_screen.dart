@@ -226,7 +226,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
     final url = payload.text;
     if (url.isNotEmpty) {
-      await _openRawUrlInChrome(url);
+      await _openRawUrlSmart(
+        url,
+        openMode: payload.openMode.isNotEmpty
+            ? payload.openMode
+            : (_preferNativeApps ? 'smart' : 'browser'),
+      );
     }
   }
 

@@ -72,7 +72,8 @@ class SettingsSheet extends StatefulWidget {
   State<SettingsSheet> createState() => _SettingsSheetState();
 }
 
-class _SettingsSheetState extends State<SettingsSheet> {
+class _SettingsSheetState extends State<SettingsSheet>
+    with WidgetsBindingObserver {
   late ThemeMode _themeMode;
   late bool _clipboardAutoDetect;
   late bool _openInChromeByDefault;
@@ -84,10 +85,12 @@ class _SettingsSheetState extends State<SettingsSheet> {
   late bool _privacyScreenEnabled;
   late AutoLockTimeout _autoLockTimeout;
   List<InstalledAppStatus> _installedApps = const [];
+  ReminderPermissionStatus? _permStatus;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _themeMode = widget.themeMode;
     _clipboardAutoDetect = widget.clipboardAutoDetect;
     _openInChromeByDefault = widget.openInChromeByDefault;
@@ -99,12 +102,32 @@ class _SettingsSheetState extends State<SettingsSheet> {
     _privacyScreenEnabled = widget.privacyScreenEnabled;
     _autoLockTimeout = widget.autoLockTimeout;
     _loadInstalledApps();
+    _loadPermissionStatus();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadPermissionStatus();
+    }
   }
 
   Future<void> _loadInstalledApps() async {
     final apps = await NativeService.instance.getInstalledApps();
     if (!mounted) return;
     setState(() => _installedApps = apps);
+  }
+
+  Future<void> _loadPermissionStatus() async {
+    final status = await NativeService.instance.getReminderPermissionStatus();
+    if (!mounted) return;
+    setState(() => _permStatus = status);
   }
 
   @override
@@ -425,6 +448,52 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
               const SizedBox(height: 22),
 
+              if (_permStatus != null) ...[
+                _SectionHeading(title: 'Auto-open reminders'),
+                Card(
+                  child: Column(
+                    children: [
+                      _PermissionRow(
+                        icon: Icons.alarm_on_rounded,
+                        title: 'Exact reminder timing',
+                        subtitle: 'Fires right on time (even in Doze)',
+                        granted: _permStatus!.exactAlarms,
+                        onFix: () =>
+                            NativeService.instance.openExactAlarmSettings(),
+                      ),
+                      const Divider(indent: 56),
+                      _PermissionRow(
+                        icon: Icons.layers_outlined,
+                        title: 'Display over other apps',
+                        subtitle: 'Allows auto-opening links from background',
+                        granted: _permStatus!.drawOverlays,
+                        onFix: () =>
+                            NativeService.instance.openOverlaySettings(),
+                      ),
+                      const Divider(indent: 56),
+                      _PermissionRow(
+                        icon: Icons.fullscreen_rounded,
+                        title: 'Full-screen alerts',
+                        subtitle: 'Wakes screen to open links when locked',
+                        granted: _permStatus!.fullScreenIntent,
+                        onFix: () => NativeService.instance
+                            .openFullScreenIntentSettings(),
+                      ),
+                      const Divider(indent: 56),
+                      _PermissionRow(
+                        icon: Icons.battery_saver_rounded,
+                        title: 'Unrestricted battery',
+                        subtitle: 'Stops phone from delaying reminders',
+                        granted: _permStatus!.ignoringBatteryOptimizations,
+                        onFix: () => NativeService.instance
+                            .openBatteryOptimizationSettings(),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+              ],
+
               // Shortcuts
               _SectionHeading(title: 'Faster ways to save'),
               const Card(
@@ -571,7 +640,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
               const SizedBox(height: 16),
               Center(
                 child: Text(
-                  'LinkVault v1.3.0 · Encrypted on your phone',
+                  'LinkVault v1.3.1 · Encrypted on your phone',
                   style: theme.textTheme.bodySmall,
                 ),
               ),
@@ -582,6 +651,51 @@ class _SettingsSheetState extends State<SettingsSheet> {
           );
         },
       ),
+    );
+  }
+}
+
+class _PermissionRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool granted;
+  final VoidCallback onFix;
+
+  const _PermissionRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.granted,
+    required this.onFix,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListTile(
+      leading: Icon(
+        icon,
+        color: granted
+            ? theme.colorScheme.primary
+            : theme.colorScheme.onSurfaceVariant,
+      ),
+      title: Text(
+        title,
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+      ),
+      subtitle: Text(subtitle, style: theme.textTheme.bodySmall),
+      trailing: granted
+          ? Icon(
+              Icons.check_circle_rounded,
+              color: theme.colorScheme.primary,
+              size: 22,
+            )
+          : TextButton(
+              onPressed: onFix,
+              child: const Text('Allow'),
+            ),
+      onTap: granted ? null : onFix,
     );
   }
 }

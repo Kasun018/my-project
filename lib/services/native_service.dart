@@ -342,4 +342,93 @@ class NativeService {
       // Ignored
     }
   }
+
+  Future<ReminderPermissionStatus?> getReminderPermissionStatus() async {
+    try {
+      final map = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getReminderPermissionStatus',
+      );
+      if (map == null) return null;
+      return ReminderPermissionStatus.fromMap(map);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<void> openExactAlarmSettings() async {
+    try {
+      await _channel.invokeMethod('openExactAlarmSettings');
+    } on MissingPluginException {
+      // Ignored in tests
+    } on PlatformException {
+      // Ignored
+    }
+  }
+
+  Future<void> openOverlaySettings() async {
+    try {
+      await _channel.invokeMethod('openOverlaySettings');
+    } on MissingPluginException {
+      // Ignored in tests
+    } on PlatformException {
+      // Ignored
+    }
+  }
+
+  Future<void> openFullScreenIntentSettings() async {
+    try {
+      await _channel.invokeMethod('openFullScreenIntentSettings');
+    } on MissingPluginException {
+      // Ignored in tests
+    } on PlatformException {
+      // Ignored
+    }
+  }
+
+  Future<void> openBatteryOptimizationSettings() async {
+    try {
+      await _channel.invokeMethod('openBatteryOptimizationSettings');
+    } on MissingPluginException {
+      // Ignored in tests
+    } on PlatformException {
+      // Ignored
+    }
+  }
 }
+
+class ReminderPermissionStatus {
+  final bool notifications;
+  final bool exactAlarms;
+  final bool drawOverlays;
+  final bool fullScreenIntent;
+  final bool ignoringBatteryOptimizations;
+
+  const ReminderPermissionStatus({
+    required this.notifications,
+    required this.exactAlarms,
+    required this.drawOverlays,
+    required this.fullScreenIntent,
+    required this.ignoringBatteryOptimizations,
+  });
+
+  bool get allReady =>
+      notifications &&
+      exactAlarms &&
+      drawOverlays &&
+      fullScreenIntent &&
+      ignoringBatteryOptimizations;
+
+  factory ReminderPermissionStatus.fromMap(Map<dynamic, dynamic> map) {
+    return ReminderPermissionStatus(
+      notifications: map['notifications'] == true,
+      exactAlarms: map['exactAlarms'] == true,
+      drawOverlays: map['drawOverlays'] == true,
+      fullScreenIntent: map['fullScreenIntent'] == true,
+      ignoringBatteryOptimizations:
+          map['ignoringBatteryOptimizations'] == true,
+    );
+  }
+}
+

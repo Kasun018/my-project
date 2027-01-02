@@ -121,7 +121,7 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
         : _categories.first.id;
     _isFavorite = existing?.isFavorite ?? false;
     _isPrivate = existing?.isPrivate ?? false;
-    _reminderAutoOpen = existing?.reminderAutoOpen ?? false;
+    _reminderAutoOpen = existing?.reminderAutoOpen ?? true;
     _reminderRepeat = existing?.reminderRepeat ?? 'none';
     _openMode = existing?.openMode ?? 'smart';
     _showThumbnail = existing?.showThumbnail;
