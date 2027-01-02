@@ -10,6 +10,8 @@ class AppStateData {
   final ThemeMode themeMode;
   final bool clipboardAutoDetect;
   final bool openInChromeByDefault;
+  final bool preferNativeApps;
+  final bool showThumbnails;
   final bool cleanTrackingUrls;
   final bool autoFetchTitle;
   final bool appLockEnabled;
@@ -24,6 +26,8 @@ class AppStateData {
     required this.themeMode,
     required this.clipboardAutoDetect,
     required this.openInChromeByDefault,
+    required this.preferNativeApps,
+    required this.showThumbnails,
     required this.cleanTrackingUrls,
     required this.autoFetchTitle,
     required this.appLockEnabled,
@@ -43,6 +47,8 @@ class StorageService {
   static const String _themeModeKey = 'lv_theme_mode_v1';
   static const String _clipboardAutoDetectKey = 'lv_clipboard_detect_v1';
   static const String _openInChromeKey = 'lv_open_in_chrome_v1';
+  static const String _preferNativeAppsKey = 'lv_prefer_native_apps_v1';
+  static const String _showThumbnailsKey = 'lv_show_thumbnails_v1';
   static const String _cleanTrackingKey = 'lv_clean_tracking_v1';
   static const String _autoFetchTitleKey = 'lv_auto_fetch_title_v1';
   static const String _appLockKey = 'lv_app_lock_v1';
@@ -139,6 +145,8 @@ class StorageService {
       themeMode: themeMode,
       clipboardAutoDetect: prefs.getBool(_clipboardAutoDetectKey) ?? true,
       openInChromeByDefault: prefs.getBool(_openInChromeKey) ?? true,
+      preferNativeApps: prefs.getBool(_preferNativeAppsKey) ?? true,
+      showThumbnails: prefs.getBool(_showThumbnailsKey) ?? true,
       cleanTrackingUrls: prefs.getBool(_cleanTrackingKey) ?? true,
       autoFetchTitle: prefs.getBool(_autoFetchTitleKey) ?? true,
       appLockEnabled: prefs.getBool(_appLockKey) ?? false,
@@ -181,6 +189,16 @@ class StorageService {
   Future<void> saveOpenInChromeByDefault(bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_openInChromeKey, enabled);
+  }
+
+  Future<void> savePreferNativeApps(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_preferNativeAppsKey, enabled);
+  }
+
+  Future<void> saveShowThumbnails(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_showThumbnailsKey, enabled);
   }
 
   Future<void> saveCleanTrackingUrls(bool enabled) async {

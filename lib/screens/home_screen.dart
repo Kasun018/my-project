@@ -36,6 +36,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String _searchQuery = '';
   bool _clipboardAutoDetect = true;
   bool _openInChromeByDefault = true;
+  bool _preferNativeApps = true;
+  bool _showThumbnails = true;
   bool _cleanTrackingUrls = true;
   bool _autoFetchTitle = true;
   bool _appLockEnabled = false;
@@ -120,6 +122,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _categories = data.categories;
       _clipboardAutoDetect = data.clipboardAutoDetect;
       _openInChromeByDefault = data.openInChromeByDefault;
+      _preferNativeApps = data.preferNativeApps;
+      _showThumbnails = data.showThumbnails;
       _cleanTrackingUrls = data.cleanTrackingUrls;
       _autoFetchTitle = data.autoFetchTitle;
       _appLockEnabled = data.appLockEnabled;
@@ -373,8 +377,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return counts;
   }
 
-  Future<void> _openLink(LinkItem item, {required bool preferChrome}) async {
-    final result = await _native.openUrl(item.url, preferChrome: preferChrome);
+  Future<void> _openLink(
+    LinkItem item, {
+    required bool preferChrome,
+    String? forceOpenMode,
+  }) async {
+    final effectiveMode = forceOpenMode ??
+        ((item.openMode == 'smart' && !_preferNativeApps)
+            ? 'browser'
+            : item.openMode);
+    final result = await _native.openUrl(
+      item.url,
+      preferChrome: preferChrome,
+      openMode: effectiveMode,
+      autoPlay: true,
+    );
     if (!mounted) return;
     if (result.opened) {
       final idx = _links.indexWhere((l) => l.id == item.id);
@@ -383,7 +400,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         setState(() => _links[idx] = updated);
         await _storage.saveLinks(_links);
       }
-      if (preferChrome && !result.usedChrome) {
+      if (result.usedNativeApp && result.appName != null) {
+        _showSnack(
+          UrlHelper.isMediaUrl(item.url)
+              ? 'Playing in ${result.appName}'
+              : 'Opened in ${result.appName}',
+        );
+      } else if (preferChrome && !result.usedChrome) {
         _showSnack('Chrome not found — opened in default browser');
       }
     } else {
@@ -391,17 +414,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _openRawUrlInChrome(String url) async {
+  Future<void> _openRawUrlSmart(String url, {String openMode = 'smart'}) async {
     final result = await _native.openUrl(
       url,
       preferChrome: _openInChromeByDefault,
+      openMode: openMode,
+      autoPlay: true,
     );
     if (!mounted) return;
     if (!result.opened) {
       _showSnack(result.error ?? 'Could not open link');
+    } else if (result.usedNativeApp && result.appName != null) {
+      _showSnack('Opened in ${result.appName}');
     } else if (_openInChromeByDefault && !result.usedChrome) {
       _showSnack('Chrome not found — opened in default browser');
     }
+  }
+
+  Future<void> _openRawUrlInChrome(String url) async {
+    await _openRawUrlSmart(
+      url,
+      openMode: _preferNativeApps ? 'smart' : 'browser',
+    );
   }
 
   Future<void> _toggleFavorite(LinkItem item) async {
@@ -432,13 +466,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
     await _storage.saveLinks(_links);
     if (updated.hasActiveReminder) {
-      await _native.scheduleReminder(
-        id: updated.id,
-        title: updated.title,
-        url: updated.url,
-        triggerAt: updated.reminderAt!,
-        isPrivate: updated.isPrivate,
-      );
+      await _syncReminderForItem(updated);
     }
     if (mounted) {
       _showSnack(
@@ -452,12 +480,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _syncReminderForItem(LinkItem item) async {
     if (item.hasActiveReminder) {
       await _native.requestNotificationPermission();
+      final effectiveMode =
+          item.openMode == 'smart' && !_preferNativeApps
+              ? 'browser'
+              : item.openMode;
       await _native.scheduleReminder(
         id: item.id,
         title: item.title,
         url: item.url,
         triggerAt: item.reminderAt!,
         isPrivate: item.isPrivate,
+        autoOpen: item.reminderAutoOpen,
+        openMode: effectiveMode,
+        repeatRule: item.reminderRepeat,
       );
     } else {
       await _native.cancelReminder(item.id);
@@ -648,6 +683,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           isPrivate: result.isPrivate,
           reminderAt: result.reminderAt,
           clearReminder: result.reminderAt == null,
+          reminderAutoOpen: result.reminderAutoOpen,
+          reminderRepeat: result.reminderRepeat,
+          openMode: result.openMode,
+          thumbnailUrl: result.thumbnailUrl,
+          clearThumbnail: result.thumbnailUrl == null,
+          showThumbnail: result.showThumbnail,
+          clearShowThumbnail: result.showThumbnail == null,
           updatedAt: now,
         );
         setState(() => _links[idx] = updated);
@@ -699,6 +741,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           isPrivate: result.isPrivate,
           reminderAt: result.reminderAt,
           clearReminder: result.reminderAt == null,
+          reminderAutoOpen: result.reminderAutoOpen,
+          reminderRepeat: result.reminderRepeat,
+          openMode: result.openMode,
+          thumbnailUrl: result.thumbnailUrl,
+          clearThumbnail: result.thumbnailUrl == null,
+          showThumbnail: result.showThumbnail,
+          clearShowThumbnail: result.showThumbnail == null,
           updatedAt: now,
         );
         setState(() {
@@ -723,6 +772,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       isFavorite: result.isFavorite,
       isPrivate: result.isPrivate,
       reminderAt: result.reminderAt,
+      reminderAutoOpen: result.reminderAutoOpen,
+      reminderRepeat: result.reminderRepeat,
+      openMode: result.openMode,
+      thumbnailUrl: result.thumbnailUrl,
+      showThumbnail: result.showThumbnail,
       createdAt: now,
       updatedAt: now,
     );
@@ -1205,6 +1259,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         themeMode: widget.themeMode,
         clipboardAutoDetect: _clipboardAutoDetect,
         openInChromeByDefault: _openInChromeByDefault,
+        preferNativeApps: _preferNativeApps,
+        showThumbnails: _showThumbnails,
         cleanTrackingUrls: _cleanTrackingUrls,
         autoFetchTitle: _autoFetchTitle,
         appLockEnabled: _appLockEnabled,
@@ -1226,6 +1282,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onOpenInChromeChanged: (enabled) async {
           setState(() => _openInChromeByDefault = enabled);
           await _storage.saveOpenInChromeByDefault(enabled);
+        },
+        onPreferNativeAppsChanged: (enabled) async {
+          setState(() => _preferNativeApps = enabled);
+          await _storage.savePreferNativeApps(enabled);
+        },
+        onShowThumbnailsChanged: (enabled) async {
+          setState(() => _showThumbnails = enabled);
+          await _storage.saveShowThumbnails(enabled);
         },
         onCleanTrackingChanged: (enabled) async {
           setState(() => _cleanTrackingUrls = enabled);
@@ -1362,6 +1426,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             style: theme.textTheme.bodySmall,
                           ),
                         ],
+                      ),
+                    ),
+                    IconButton(
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      tooltip: _showThumbnails
+                          ? 'Hide thumbnails'
+                          : 'Show thumbnails',
+                      onPressed: () async {
+                        HapticFeedback.selectionClick();
+                        final next = !_showThumbnails;
+                        setState(() => _showThumbnails = next);
+                        await _storage.saveShowThumbnails(next);
+                        if (mounted) {
+                          _showSnack(
+                            next ? 'Thumbnails shown' : 'Thumbnails hidden',
+                          );
+                        }
+                      },
+                      icon: Icon(
+                        _showThumbnails
+                            ? Icons.image_outlined
+                            : Icons.hide_image_outlined,
+                        size: 21,
                       ),
                     ),
                     IconButton(
@@ -1675,13 +1765,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         item: item,
                         category: category,
                         openInChromeDefault: _openInChromeByDefault,
+                        showThumbnails: _showThumbnails,
+                        preferNativeApps: _preferNativeApps,
                         onOpenPrimary: () => _openLink(
                           item,
                           preferChrome: _openInChromeByDefault,
                         ),
-                        onOpenChrome: () => _openLink(item, preferChrome: true),
-                        onOpenDefaultBrowser: () =>
-                            _openLink(item, preferChrome: false),
+                        onOpenChrome: () => _openLink(
+                          item,
+                          preferChrome: true,
+                          forceOpenMode: 'browser',
+                        ),
+                        onOpenDefaultBrowser: () => _openLink(
+                          item,
+                          preferChrome: false,
+                          forceOpenMode: 'browser',
+                        ),
                         onToggleFavorite: () => _toggleFavorite(item),
                         onTogglePrivate: () => _togglePrivate(item),
                         onSetReminder: () => _quickSetReminder(item),

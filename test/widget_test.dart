@@ -264,12 +264,65 @@ void main() {
 
     // Sheet remains visible after toggling.
     expect(find.text('Settings'), findsOneWidget);
-    final footer = find.text('LinkVault v1.2.0 · Encrypted on your phone');
+    final footer = find.text('LinkVault v1.3.0 · Encrypted on your phone');
     await tester.scrollUntilVisible(
       footer,
       300,
       scrollable: find.byType(Scrollable).last,
     );
     expect(footer, findsOneWidget);
+  });
+
+  group('v1.3.0 Smart Routing & Thumbnails', () {
+    test('detects YouTube IDs, instant thumbnails, and media platforms', () {
+      expect(
+        UrlHelper.extractYouTubeId('https://youtu.be/dQw4w9WgXcQ?t=12'),
+        'dQw4w9WgXcQ',
+      );
+      expect(
+        UrlHelper.instantThumbnailUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+        'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+      );
+      expect(
+        UrlHelper.detectPlatformName('https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC'),
+        'Spotify',
+      );
+      expect(
+        UrlHelper.isMediaUrl('https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC'),
+        isTrue,
+      );
+      expect(
+        UrlHelper.detectPlatformName('https://example.com/song.mp3'),
+        'VLC',
+      );
+      expect(
+        UrlHelper.detectPlatformName('https://github.com/Kasun018/my-project'),
+        isNull,
+      );
+    });
+
+    test('round-trips autoOpen, repeat, openMode, and thumbnail toggle', () {
+      final now = DateTime.utc(2027, 1, 2, 10, 0);
+      final item = LinkItem(
+        id: 'r1',
+        title: 'Focus Mix',
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        reminderAt: now,
+        reminderAutoOpen: true,
+        reminderRepeat: 'weekdays',
+        openMode: 'smart',
+        thumbnailUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+        showThumbnail: true,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final parsed = LinkItem.fromJson(item.toJson());
+      expect(parsed.reminderAutoOpen, isTrue);
+      expect(parsed.reminderRepeat, 'weekdays');
+      expect(parsed.openMode, 'smart');
+      expect(parsed.shouldDisplayThumbnail(false), isTrue);
+      expect(parsed.copyWith(showThumbnail: false).shouldDisplayThumbnail(true), isFalse);
+    });
   });
 }

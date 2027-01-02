@@ -139,6 +139,11 @@ class LinkItem {
   final bool isFavorite;
   final bool isPrivate;
   final DateTime? reminderAt;
+  final bool reminderAutoOpen;
+  final String reminderRepeat; // 'none' | 'daily' | 'weekdays' | 'weekly'
+  final String openMode; // 'smart' | 'browser' | 'app'
+  final String? thumbnailUrl;
+  final bool? showThumbnail; // null = follow global setting
   final DateTime createdAt;
   final DateTime updatedAt;
   final int openCount;
@@ -152,6 +157,11 @@ class LinkItem {
     this.isFavorite = false,
     this.isPrivate = false,
     this.reminderAt,
+    this.reminderAutoOpen = false,
+    this.reminderRepeat = 'none',
+    this.openMode = 'smart',
+    this.thumbnailUrl,
+    this.showThumbnail,
     required this.createdAt,
     required this.updatedAt,
     this.openCount = 0,
@@ -161,6 +171,20 @@ class LinkItem {
 
   bool get hasActiveReminder =>
       reminderAt != null && reminderAt!.isAfter(DateTime.now());
+
+  String? get resolvedThumbnailUrl {
+    if (thumbnailUrl != null && thumbnailUrl!.trim().isNotEmpty) {
+      return thumbnailUrl!.trim();
+    }
+    return UrlHelper.instantThumbnailUrl(url);
+  }
+
+  bool shouldDisplayThumbnail(bool globalShow) {
+    if (showThumbnail == false) return false;
+    final hasThumb = resolvedThumbnailUrl != null && resolvedThumbnailUrl!.isNotEmpty;
+    if (!hasThumb) return false;
+    return showThumbnail ?? globalShow;
+  }
 
   LinkItem copyWith({
     String? id,
@@ -172,6 +196,13 @@ class LinkItem {
     bool? isPrivate,
     DateTime? reminderAt,
     bool clearReminder = false,
+    bool? reminderAutoOpen,
+    String? reminderRepeat,
+    String? openMode,
+    String? thumbnailUrl,
+    bool clearThumbnail = false,
+    bool? showThumbnail,
+    bool clearShowThumbnail = false,
     DateTime? createdAt,
     DateTime? updatedAt,
     int? openCount,
@@ -185,6 +216,13 @@ class LinkItem {
       isFavorite: isFavorite ?? this.isFavorite,
       isPrivate: isPrivate ?? this.isPrivate,
       reminderAt: clearReminder ? null : (reminderAt ?? this.reminderAt),
+      reminderAutoOpen: reminderAutoOpen ?? this.reminderAutoOpen,
+      reminderRepeat: reminderRepeat ?? this.reminderRepeat,
+      openMode: openMode ?? this.openMode,
+      thumbnailUrl:
+          clearThumbnail ? null : (thumbnailUrl ?? this.thumbnailUrl),
+      showThumbnail:
+          clearShowThumbnail ? null : (showThumbnail ?? this.showThumbnail),
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       openCount: openCount ?? this.openCount,
@@ -200,6 +238,11 @@ class LinkItem {
         'isFavorite': isFavorite,
         'isPrivate': isPrivate,
         'reminderAt': reminderAt?.toIso8601String(),
+        'reminderAutoOpen': reminderAutoOpen,
+        'reminderRepeat': reminderRepeat,
+        'openMode': openMode,
+        'thumbnailUrl': thumbnailUrl,
+        'showThumbnail': showThumbnail,
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         'openCount': openCount,
@@ -209,6 +252,7 @@ class LinkItem {
     final now = DateTime.now();
     final rawUrl = (json['url'] as String? ?? '').trim();
     final normalized = UrlHelper.normalizeUrl(rawUrl) ?? rawUrl;
+    final rawThumb = (json['thumbnailUrl'] as String?)?.trim();
     return LinkItem(
       id: json['id'] as String? ?? '${now.microsecondsSinceEpoch}',
       title: (json['title'] as String? ?? '').trim().isEmpty
@@ -222,6 +266,11 @@ class LinkItem {
       isFavorite: json['isFavorite'] as bool? ?? false,
       isPrivate: json['isPrivate'] as bool? ?? false,
       reminderAt: DateTime.tryParse(json['reminderAt'] as String? ?? ''),
+      reminderAutoOpen: json['reminderAutoOpen'] as bool? ?? false,
+      reminderRepeat: (json['reminderRepeat'] as String? ?? 'none').trim(),
+      openMode: (json['openMode'] as String? ?? 'smart').trim(),
+      thumbnailUrl: (rawThumb != null && rawThumb.isNotEmpty) ? rawThumb : null,
+      showThumbnail: json['showThumbnail'] as bool?,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? now,
       updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? now,
       openCount: (json['openCount'] as num?)?.toInt() ?? 0,
@@ -363,6 +412,86 @@ class UrlHelper {
     final host = hostFromUrl(rawUrl);
     if (host.isEmpty || host == 'localhost') return '';
     return 'https://www.google.com/s2/favicons?domain=$host&sz=64';
+  }
+
+  static String? extractYouTubeId(String rawUrl) {
+    final uri = Uri.tryParse(normalizeUrl(rawUrl) ?? rawUrl);
+    if (uri == null || uri.host.isEmpty) return null;
+    var host = uri.host.toLowerCase();
+    if (host.startsWith('www.')) host = host.substring(4);
+    if (host.startsWith('m.')) host = host.substring(2);
+    if (host == 'youtu.be') {
+      final seg = uri.pathSegments.isNotEmpty ? uri.pathSegments.first : '';
+      return RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(seg) ? seg : null;
+    }
+    if (host == 'youtube.com' ||
+        host == 'music.youtube.com' ||
+        host == 'youtube-nocookie.com') {
+      final v = uri.queryParameters['v'];
+      if (v != null && RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(v)) return v;
+      final segs = uri.pathSegments;
+      if (segs.length >= 2 &&
+          (segs[0] == 'shorts' || segs[0] == 'embed' || segs[0] == 'live')) {
+        return RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(segs[1]) ? segs[1] : null;
+      }
+    }
+    return null;
+  }
+
+  static String? instantThumbnailUrl(String rawUrl) {
+    final ytId = extractYouTubeId(rawUrl);
+    if (ytId != null) {
+      return 'https://i.ytimg.com/vi/$ytId/hqdefault.jpg';
+    }
+    return null;
+  }
+
+  static String? detectPlatformName(String rawUrl) {
+    final host = hostFromUrl(rawUrl).toLowerCase();
+    if (host.contains('open.spotify.com') || host.endsWith('.spotify.com')) {
+      return 'Spotify';
+    }
+    if (host == 'music.youtube.com') return 'YouTube Music';
+    if (host == 'youtube.com' ||
+        host == 'm.youtube.com' ||
+        host == 'youtu.be' ||
+        host == 'youtube-nocookie.com') {
+      return 'YouTube';
+    }
+    if (host == 'music.apple.com') return 'Apple Music';
+    if (host.endsWith('soundcloud.com')) return 'SoundCloud';
+    if (host.endsWith('twitch.tv')) return 'Twitch';
+    if (host.endsWith('zoom.us')) return 'Zoom';
+    if (host == 'teams.microsoft.com' || host == 'teams.live.com') {
+      return 'Teams';
+    }
+    if (host == 'discord.com' || host == 'discordapp.com') return 'Discord';
+    if (host.endsWith('slack.com')) return 'Slack';
+    if (host == 't.me' || host == 'telegram.me') return 'Telegram';
+    if (host == 'wa.me' || host == 'api.whatsapp.com') return 'WhatsApp';
+    if (isDirectMediaUrl(rawUrl)) return 'VLC';
+    return null;
+  }
+
+  static bool isDirectMediaUrl(String rawUrl) {
+    final uri = Uri.tryParse(normalizeUrl(rawUrl) ?? rawUrl);
+    if (uri == null) return false;
+    return RegExp(
+      r'\.(mp3|m4a|wav|ogg|flac|aac|opus|mp4|webm|mov|m3u8)$',
+      caseSensitive: false,
+    ).hasMatch(uri.path);
+  }
+
+  static bool isMediaUrl(String rawUrl) {
+    final name = detectPlatformName(rawUrl);
+    return name == 'Spotify' ||
+        name == 'YouTube' ||
+        name == 'YouTube Music' ||
+        name == 'Apple Music' ||
+        name == 'SoundCloud' ||
+        name == 'Twitch' ||
+        name == 'VLC' ||
+        hostFromUrl(rawUrl).contains('vimeo.com');
   }
 
   static String suggestTitleFromUrl(String rawUrl) {

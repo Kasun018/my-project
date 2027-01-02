@@ -3,13 +3,40 @@ import 'package:flutter/services.dart';
 class OpenUrlResult {
   final bool opened;
   final bool usedChrome;
+  final bool usedNativeApp;
+  final String? appName;
   final String? error;
 
   const OpenUrlResult({
     required this.opened,
     required this.usedChrome,
+    this.usedNativeApp = false,
+    this.appName,
     this.error,
   });
+}
+
+class InstalledAppStatus {
+  final String id;
+  final String name;
+  final bool installed;
+  final bool isMedia;
+
+  const InstalledAppStatus({
+    required this.id,
+    required this.name,
+    required this.installed,
+    required this.isMedia,
+  });
+
+  factory InstalledAppStatus.fromMap(Map<dynamic, dynamic> map) {
+    return InstalledAppStatus(
+      id: (map['id'] ?? '').toString(),
+      name: (map['name'] ?? '').toString(),
+      installed: map['installed'] == true,
+      isMedia: map['isMedia'] == true,
+    );
+  }
 }
 
 class AuthResult {
@@ -28,6 +55,8 @@ class IncomingPayload {
   final String title;
   final String linkId;
   final bool isPrivate;
+  final String openMode;
+  final bool autoOpen;
 
   const IncomingPayload({
     required this.type,
@@ -35,6 +64,8 @@ class IncomingPayload {
     this.title = '',
     this.linkId = '',
     this.isPrivate = false,
+    this.openMode = 'smart',
+    this.autoOpen = false,
   });
 
   factory IncomingPayload.fromMap(Map<dynamic, dynamic> map) {
@@ -44,6 +75,8 @@ class IncomingPayload {
       title: (map['title'] ?? '').toString(),
       linkId: (map['linkId'] ?? '').toString(),
       isPrivate: (map['isPrivate'] ?? '').toString() == 'true',
+      openMode: (map['openMode'] ?? 'smart').toString(),
+      autoOpen: (map['autoOpen'] ?? '').toString() == 'true',
     );
   }
 }
@@ -78,23 +111,37 @@ class NativeService {
     }
   }
 
-  Future<OpenUrlResult> openUrl(String url, {bool preferChrome = true}) async {
+  Future<OpenUrlResult> openUrl(
+    String url, {
+    bool preferChrome = true,
+    String openMode = 'browser',
+    bool autoPlay = true,
+  }) async {
     try {
-      final method = preferChrome ? 'openInChrome' : 'openInDefaultBrowser';
+      final method = openMode != 'browser'
+          ? 'openSmart'
+          : (preferChrome ? 'openInChrome' : 'openInDefaultBrowser');
       final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
         method,
-        {'url': url},
+        {
+          'url': url,
+          'openMode': openMode,
+          'preferChrome': preferChrome,
+          'autoPlay': autoPlay,
+        },
       );
       if (result == null) {
         return const OpenUrlResult(
           opened: false,
           usedChrome: false,
-          error: 'Could not launch browser',
+          error: 'Could not launch link',
         );
       }
       return OpenUrlResult(
         opened: result['opened'] == true,
         usedChrome: result['usedChrome'] == true,
+        usedNativeApp: result['usedNativeApp'] == true,
+        appName: result['appName'] as String?,
         error: result['error'] as String?,
       );
     } on PlatformException catch (e) {
@@ -107,8 +154,23 @@ class NativeService {
       return const OpenUrlResult(
         opened: false,
         usedChrome: false,
-        error: 'Browser launcher is only available on Android',
+        error: 'App launcher is only available on Android',
       );
+    }
+  }
+
+  Future<List<InstalledAppStatus>> getInstalledApps() async {
+    try {
+      final list = await _channel.invokeMethod<List<dynamic>>('getInstalledApps');
+      if (list == null) return const [];
+      return list
+          .whereType<Map<dynamic, dynamic>>()
+          .map(InstalledAppStatus.fromMap)
+          .toList();
+    } on PlatformException {
+      return const [];
+    } on MissingPluginException {
+      return const [];
     }
   }
 
@@ -249,6 +311,9 @@ class NativeService {
     required String url,
     required DateTime triggerAt,
     bool isPrivate = false,
+    bool autoOpen = false,
+    String openMode = 'smart',
+    String repeatRule = 'none',
   }) async {
     try {
       await _channel.invokeMethod('scheduleReminder', {
@@ -257,6 +322,9 @@ class NativeService {
         'url': url,
         'triggerAtMs': triggerAt.millisecondsSinceEpoch,
         'isPrivate': isPrivate,
+        'autoOpen': autoOpen,
+        'openMode': openMode,
+        'repeatRule': repeatRule,
       });
     } on MissingPluginException {
       // Ignored in tests

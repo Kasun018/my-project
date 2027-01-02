@@ -8,6 +8,8 @@ class LinkCard extends StatelessWidget {
   final LinkItem item;
   final LinkCategory category;
   final bool openInChromeDefault;
+  final bool showThumbnails;
+  final bool preferNativeApps;
   final VoidCallback onOpenPrimary;
   final VoidCallback onOpenChrome;
   final VoidCallback onOpenDefaultBrowser;
@@ -24,6 +26,8 @@ class LinkCard extends StatelessWidget {
     required this.item,
     required this.category,
     required this.openInChromeDefault,
+    this.showThumbnails = true,
+    this.preferNativeApps = true,
     required this.onOpenPrimary,
     required this.onOpenChrome,
     required this.onOpenDefaultBrowser,
@@ -46,6 +50,11 @@ class LinkCard extends StatelessWidget {
     final faviconUrl = UrlHelper.faviconUrl(item.url);
     final savedTime = LinkIntelligence.friendlyRelativeTime(item.createdAt);
     final pinColor = AppTheme.pinColor(context);
+    final thumbUrl = item.shouldDisplayThumbnail(showThumbnails)
+        ? item.resolvedThumbnailUrl
+        : null;
+    final isMedia = UrlHelper.isMediaUrl(item.url);
+    final platformName = UrlHelper.detectPlatformName(item.url);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -60,56 +69,110 @@ class LinkCard extends StatelessWidget {
           onEdit();
         },
         borderRadius: BorderRadius.circular(18),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 15, 10, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (thumbUrl != null)
+              Stack(
+                children: [
+                  AspectRatio(
+                    aspectRatio: 16 / 8.5,
+                    child: Image.network(
+                      thumbUrl,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
+                  if (isMedia || platformName != null)
+                    Positioned(
+                      right: 10,
+                      bottom: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.72),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              isMedia
+                                  ? Icons.play_arrow_rounded
+                                  : Icons.open_in_new_rounded,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                            if (platformName != null) ...[
+                              const SizedBox(width: 4),
+                              Text(
+                                platformName,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 15, 10, 12),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Clean borderless domain mark
-                  Container(
-                    width: 40,
-                    height: 40,
-                    margin: const EdgeInsets.only(top: 1),
-                    decoration: BoxDecoration(
-                      color: isDark
-                          ? const Color(0xFF272422)
-                          : const Color(0xFFF3F0EA),
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    alignment: Alignment.center,
-                    clipBehavior: Clip.antiAlias,
-                    child: faviconUrl.isNotEmpty
-                        ? Image.network(
-                            faviconUrl,
-                            width: 22,
-                            height: 22,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, _, _) => Text(
-                              initial,
-                              style: TextStyle(
-                                color: isDark
-                                    ? theme.colorScheme.onSurface
-                                    : avatarColor,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 16,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Clean borderless domain mark
+                      Container(
+                        width: 40,
+                        height: 40,
+                        margin: const EdgeInsets.only(top: 1),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF272422)
+                              : const Color(0xFFF3F0EA),
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        alignment: Alignment.center,
+                        clipBehavior: Clip.antiAlias,
+                        child: faviconUrl.isNotEmpty
+                            ? Image.network(
+                                faviconUrl,
+                                width: 22,
+                                height: 22,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => Text(
+                                  initial,
+                                  style: TextStyle(
+                                    color: isDark
+                                        ? theme.colorScheme.onSurface
+                                        : avatarColor,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                              )
+                            : Text(
+                                initial,
+                                style: TextStyle(
+                                  color: isDark
+                                      ? theme.colorScheme.onSurface
+                                      : avatarColor,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 16,
+                                ),
                               ),
-                            ),
-                          )
-                        : Text(
-                            initial,
-                            style: TextStyle(
-                              color: isDark
-                                  ? theme.colorScheme.onSurface
-                                  : avatarColor,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 16,
-                            ),
-                          ),
-                  ),
-                  const SizedBox(width: 13),
+                      ),
+                      const SizedBox(width: 13),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -348,16 +411,22 @@ class LinkCard extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  Icons.schedule_rounded,
+                                  item.reminderAutoOpen
+                                      ? Icons.play_circle_outline_rounded
+                                      : Icons.schedule_rounded,
                                   size: 12,
                                   color: theme.colorScheme.primary,
                                 ),
                                 const SizedBox(width: 4),
                                 Flexible(
                                   child: Text(
-                                    LinkIntelligence.friendlyReminderLabel(
-                                      item.reminderAt!,
-                                    ),
+                                    [
+                                      LinkIntelligence.friendlyReminderLabel(
+                                        item.reminderAt!,
+                                      ),
+                                      if (item.reminderRepeat != 'none')
+                                        item.reminderRepeat,
+                                    ].join(' · '),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -394,7 +463,7 @@ class LinkCard extends StatelessWidget {
                     TextButton.icon(
                       onPressed: () {
                         HapticFeedback.selectionClick();
-                        onOpenChrome();
+                        onOpenPrimary();
                       },
                       style: TextButton.styleFrom(
                         backgroundColor: isDark
@@ -410,9 +479,18 @@ class LinkCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(999),
                         ),
                       ),
-                      icon: const Icon(Icons.open_in_new_rounded, size: 14),
+                      icon: Icon(
+                        isMedia
+                            ? Icons.play_arrow_rounded
+                            : Icons.open_in_new_rounded,
+                        size: 14,
+                      ),
                       label: Text(
-                        openInChromeDefault ? 'Chrome' : 'Open',
+                        (preferNativeApps &&
+                                item.openMode != 'browser' &&
+                                platformName != null)
+                            ? (isMedia ? 'Play' : platformName)
+                            : (openInChromeDefault ? 'Chrome' : 'Open'),
                         style: const TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -425,8 +503,10 @@ class LinkCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
+      ],
+    ),
+  ),
+);
   }
 }
 

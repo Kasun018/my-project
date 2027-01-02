@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/link_item.dart';
+import '../services/native_service.dart';
 
 class SettingsSheet extends StatefulWidget {
   final ThemeMode themeMode;
   final bool clipboardAutoDetect;
   final bool openInChromeByDefault;
+  final bool preferNativeApps;
+  final bool showThumbnails;
   final bool cleanTrackingUrls;
   final bool autoFetchTitle;
   final bool appLockEnabled;
@@ -16,6 +19,8 @@ class SettingsSheet extends StatefulWidget {
   final ValueChanged<ThemeMode> onThemeModeChanged;
   final Future<void> Function(bool) onClipboardAutoDetectChanged;
   final Future<void> Function(bool) onOpenInChromeChanged;
+  final Future<void> Function(bool) onPreferNativeAppsChanged;
+  final Future<void> Function(bool) onShowThumbnailsChanged;
   final Future<void> Function(bool) onCleanTrackingChanged;
   final Future<void> Function(bool) onAutoFetchTitleChanged;
   final Future<bool> Function(bool) onAppLockChanged;
@@ -34,6 +39,8 @@ class SettingsSheet extends StatefulWidget {
     required this.themeMode,
     required this.clipboardAutoDetect,
     required this.openInChromeByDefault,
+    required this.preferNativeApps,
+    required this.showThumbnails,
     required this.cleanTrackingUrls,
     required this.autoFetchTitle,
     required this.appLockEnabled,
@@ -45,6 +52,8 @@ class SettingsSheet extends StatefulWidget {
     required this.onThemeModeChanged,
     required this.onClipboardAutoDetectChanged,
     required this.onOpenInChromeChanged,
+    required this.onPreferNativeAppsChanged,
+    required this.onShowThumbnailsChanged,
     required this.onCleanTrackingChanged,
     required this.onAutoFetchTitleChanged,
     required this.onAppLockChanged,
@@ -67,11 +76,14 @@ class _SettingsSheetState extends State<SettingsSheet> {
   late ThemeMode _themeMode;
   late bool _clipboardAutoDetect;
   late bool _openInChromeByDefault;
+  late bool _preferNativeApps;
+  late bool _showThumbnails;
   late bool _cleanTrackingUrls;
   late bool _autoFetchTitle;
   late bool _appLockEnabled;
   late bool _privacyScreenEnabled;
   late AutoLockTimeout _autoLockTimeout;
+  List<InstalledAppStatus> _installedApps = const [];
 
   @override
   void initState() {
@@ -79,11 +91,20 @@ class _SettingsSheetState extends State<SettingsSheet> {
     _themeMode = widget.themeMode;
     _clipboardAutoDetect = widget.clipboardAutoDetect;
     _openInChromeByDefault = widget.openInChromeByDefault;
+    _preferNativeApps = widget.preferNativeApps;
+    _showThumbnails = widget.showThumbnails;
     _cleanTrackingUrls = widget.cleanTrackingUrls;
     _autoFetchTitle = widget.autoFetchTitle;
     _appLockEnabled = widget.appLockEnabled;
     _privacyScreenEnabled = widget.privacyScreenEnabled;
     _autoLockTimeout = widget.autoLockTimeout;
+    _loadInstalledApps();
+  }
+
+  Future<void> _loadInstalledApps() async {
+    final apps = await NativeService.instance.getInstalledApps();
+    if (!mounted) return;
+    setState(() => _installedApps = apps);
   }
 
   @override
@@ -246,6 +267,75 @@ class _SettingsSheetState extends State<SettingsSheet> {
               Card(
                 child: Column(
                   children: [
+                    SwitchListTile(
+                      value: _showThumbnails,
+                      onChanged: (val) async {
+                        setState(() => _showThumbnails = val);
+                        await widget.onShowThumbnailsChanged(val);
+                      },
+                      secondary: const Icon(Icons.image_outlined),
+                      title: const Text(
+                        'Show thumbnails',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        'Display YouTube, Spotify & web preview images',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    const Divider(indent: 56),
+                    SwitchListTile(
+                      value: _preferNativeApps,
+                      onChanged: (val) async {
+                        setState(() => _preferNativeApps = val);
+                        await widget.onPreferNativeAppsChanged(val);
+                      },
+                      secondary: const Icon(Icons.apps_rounded),
+                      title: const Text(
+                        'Open in native app if installed',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        'Plays Spotify, YouTube, VLC & more in their app when installed; else browser',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    if (_installedApps.isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(56, 0, 16, 12),
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: _installedApps.map((app) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: app.installed
+                                    ? theme.colorScheme.primaryContainer
+                                    : theme.colorScheme.surfaceContainer,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                app.installed ? '✓ ${app.name}' : app.name,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: app.installed
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  color: app.installed
+                                      ? theme.colorScheme.onPrimaryContainer
+                                      : theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+                    const Divider(indent: 56),
                     SwitchListTile(
                       value: _openInChromeByDefault,
                       onChanged: (val) async {
@@ -481,7 +571,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
               const SizedBox(height: 16),
               Center(
                 child: Text(
-                  'LinkVault v1.2.0 · Encrypted on your phone',
+                  'LinkVault v1.3.0 · Encrypted on your phone',
                   style: theme.textTheme.bodySmall,
                 ),
               ),

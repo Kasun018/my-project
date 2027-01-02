@@ -4,11 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.PendingIntent
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -61,11 +59,68 @@ class MainActivity : FlutterFragmentActivity() {
             when (call.method) {
                 "openInChrome" -> {
                     val rawUrl = call.argument<String>("url") ?: ""
-                    result.success(openUrl(rawUrl, preferChrome = true))
+                    val openMode = call.argument<String>("openMode") ?: "browser"
+                    val autoPlay = call.argument<Boolean>("autoPlay") ?: true
+                    val res = AppRouter.launchSmart(
+                        context = this,
+                        rawUrl = rawUrl,
+                        openMode = openMode,
+                        preferChrome = true,
+                        autoPlay = autoPlay
+                    )
+                    result.success(
+                        mapOf(
+                            "opened" to res.opened,
+                            "usedChrome" to res.usedChrome,
+                            "usedNativeApp" to res.usedNativeApp,
+                            "appName" to res.appName,
+                            "error" to res.error
+                        )
+                    )
                 }
                 "openInDefaultBrowser" -> {
                     val rawUrl = call.argument<String>("url") ?: ""
-                    result.success(openUrl(rawUrl, preferChrome = false))
+                    val res = AppRouter.launchSmart(
+                        context = this,
+                        rawUrl = rawUrl,
+                        openMode = "browser",
+                        preferChrome = false,
+                        autoPlay = true
+                    )
+                    result.success(
+                        mapOf(
+                            "opened" to res.opened,
+                            "usedChrome" to res.usedChrome,
+                            "usedNativeApp" to res.usedNativeApp,
+                            "appName" to res.appName,
+                            "error" to res.error
+                        )
+                    )
+                }
+                "openSmart" -> {
+                    val rawUrl = call.argument<String>("url") ?: ""
+                    val openMode = call.argument<String>("openMode") ?: "smart"
+                    val preferChrome = call.argument<Boolean>("preferChrome") ?: true
+                    val autoPlay = call.argument<Boolean>("autoPlay") ?: true
+                    val res = AppRouter.launchSmart(
+                        context = this,
+                        rawUrl = rawUrl,
+                        openMode = openMode,
+                        preferChrome = preferChrome,
+                        autoPlay = autoPlay
+                    )
+                    result.success(
+                        mapOf(
+                            "opened" to res.opened,
+                            "usedChrome" to res.usedChrome,
+                            "usedNativeApp" to res.usedNativeApp,
+                            "appName" to res.appName,
+                            "error" to res.error
+                        )
+                    )
+                }
+                "getInstalledApps" -> {
+                    result.success(AppRouter.getInstalledAppsStatus(this))
                 }
                 "shareText" -> {
                     val text = call.argument<String>("text") ?: ""
@@ -154,7 +209,20 @@ class MainActivity : FlutterFragmentActivity() {
                     val url = call.argument<String>("url") ?: ""
                     val triggerAtMs = (call.argument<Number>("triggerAtMs") ?: 0L).toLong()
                     val isPrivate = call.argument<Boolean>("isPrivate") ?: false
-                    scheduleReminder(id, title, url, triggerAtMs, isPrivate)
+                    val autoOpen = call.argument<Boolean>("autoOpen") ?: false
+                    val openMode = call.argument<String>("openMode") ?: "smart"
+                    val repeatRule = call.argument<String>("repeatRule") ?: "none"
+                    ReminderReceiver.schedule(
+                        context = this,
+                        id = id,
+                        title = title,
+                        url = url,
+                        triggerAtMs = triggerAtMs,
+                        isPrivate = isPrivate,
+                        autoOpen = autoOpen,
+                        openMode = openMode,
+                        repeatRule = repeatRule
+                    )
                     result.success(true)
                 }
                 "cancelReminder" -> {
@@ -259,34 +327,6 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun scheduleReminder(
-        id: String,
-        title: String,
-        url: String,
-        triggerAtMs: Long,
-        isPrivate: Boolean
-    ) {
-        if (id.isEmpty() || url.isEmpty() || triggerAtMs <= System.currentTimeMillis()) return
-        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(this, ReminderReceiver::class.java).apply {
-            putExtra(ReminderReceiver.EXTRA_LINK_ID, id)
-            putExtra(ReminderReceiver.EXTRA_TITLE, title)
-            putExtra(ReminderReceiver.EXTRA_URL, url)
-            putExtra(ReminderReceiver.EXTRA_IS_PRIVATE, isPrivate)
-        }
-        val pendingIntent = PendingIntent.getBroadcast(
-            this,
-            id.hashCode(),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        alarmManager.setAndAllowWhileIdle(
-            AlarmManager.RTC_WAKEUP,
-            triggerAtMs,
-            pendingIntent
-        )
-    }
-
     private fun cancelReminder(id: String) {
         if (id.isEmpty()) return
         val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -300,62 +340,6 @@ class MainActivity : FlutterFragmentActivity() {
         if (pendingIntent != null) {
             alarmManager.cancel(pendingIntent)
             pendingIntent.cancel()
-        }
-    }
-
-    private fun normalizeUrl(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return ""
-        return if (trimmed.startsWith("http://", ignoreCase = true) ||
-            trimmed.startsWith("https://", ignoreCase = true)
-        ) {
-            trimmed
-        } else {
-            "https://$trimmed"
-        }
-    }
-
-    private fun openUrl(rawUrl: String, preferChrome: Boolean): Map<String, Any?> {
-        val normalized = normalizeUrl(rawUrl)
-        if (normalized.isEmpty()) {
-            return mapOf("opened" to false, "usedChrome" to false, "error" to "URL is empty")
-        }
-        val uri = try {
-            Uri.parse(normalized)
-        } catch (e: Exception) {
-            return mapOf("opened" to false, "usedChrome" to false, "error" to "Invalid URL")
-        }
-
-        if (preferChrome) {
-            val chromePackages = listOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev")
-            for (pkg in chromePackages) {
-                try {
-                    val chromeIntent = Intent(Intent.ACTION_VIEW, uri).apply {
-                        setPackage(pkg)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    startActivity(chromeIntent)
-                    return mapOf("opened" to true, "usedChrome" to true, "error" to null)
-                } catch (_: ActivityNotFoundException) {
-                    // Try next Chrome channel or fall back to default browser.
-                } catch (_: Exception) {
-                    // Fall through to default browser fallback.
-                }
-            }
-        }
-
-        return try {
-            val defaultIntent = Intent(Intent.ACTION_VIEW, uri).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(defaultIntent)
-            mapOf("opened" to true, "usedChrome" to false, "error" to null)
-        } catch (e: Exception) {
-            mapOf(
-                "opened" to false,
-                "usedChrome" to false,
-                "error" to (e.localizedMessage ?: "No browser app found to open this link")
-            )
         }
     }
 
@@ -379,12 +363,16 @@ class MainActivity : FlutterFragmentActivity() {
                 val url = intent.getStringExtra(ReminderReceiver.EXTRA_URL)?.trim().orEmpty()
                 val linkId = intent.getStringExtra(ReminderReceiver.EXTRA_LINK_ID)?.trim().orEmpty()
                 val isPrivate = intent.getBooleanExtra(ReminderReceiver.EXTRA_IS_PRIVATE, false)
+                val openMode = intent.getStringExtra(ReminderReceiver.EXTRA_OPEN_MODE) ?: "smart"
+                val autoOpen = intent.getBooleanExtra(ReminderReceiver.EXTRA_AUTO_OPEN, false)
                 if (url.isNotEmpty()) {
                     mapOf(
                         "type" to "open_reminder",
                         "text" to url,
                         "linkId" to linkId,
-                        "isPrivate" to isPrivate.toString()
+                        "isPrivate" to isPrivate.toString(),
+                        "openMode" to openMode,
+                        "autoOpen" to autoOpen.toString()
                     )
                 } else null
             }

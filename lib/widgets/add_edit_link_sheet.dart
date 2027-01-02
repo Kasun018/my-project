@@ -14,6 +14,11 @@ class AddEditLinkResult {
   final bool isFavorite;
   final bool isPrivate;
   final DateTime? reminderAt;
+  final bool reminderAutoOpen;
+  final String reminderRepeat;
+  final String openMode;
+  final String? thumbnailUrl;
+  final bool? showThumbnail;
 
   const AddEditLinkResult({
     required this.title,
@@ -23,6 +28,11 @@ class AddEditLinkResult {
     required this.isFavorite,
     required this.isPrivate,
     this.reminderAt,
+    this.reminderAutoOpen = false,
+    this.reminderRepeat = 'none',
+    this.openMode = 'smart',
+    this.thumbnailUrl,
+    this.showThumbnail,
   });
 }
 
@@ -57,15 +67,21 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
   late final TextEditingController _urlController;
   late final TextEditingController _titleController;
   late final TextEditingController _noteController;
+  late final TextEditingController _thumbController;
   late List<LinkCategory> _categories;
   late String _selectedCategoryId;
   late bool _isFavorite;
   late bool _isPrivate;
+  late bool _reminderAutoOpen;
+  late String _reminderRepeat;
+  late String _openMode;
+  bool? _showThumbnail; // null = follow global
   DateTime? _reminderAt;
   String? _selectedReminderPreset; // '1h', '8pm', '9am', 'custom'
 
   bool _isFetchingTitle = false;
   bool _userEditedTitle = false;
+  bool _userEditedThumb = false;
   bool _userPickedCategory = false;
   bool _autoCleanedTracking = false;
   String? _suggestedCategoryId;
@@ -91,6 +107,12 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
       text: existing?.title ?? widget.initialTitle ?? '',
     );
     _noteController = TextEditingController(text: existing?.note ?? '');
+    _thumbController = TextEditingController(
+      text: existing?.thumbnailUrl ??
+          (cleanedInitial.isNotEmpty
+              ? (UrlHelper.instantThumbnailUrl(cleanedInitial) ?? '')
+              : ''),
+    );
 
     final initialCategory =
         existing?.categoryId ?? widget.defaultCategoryId ?? 'general';
@@ -99,6 +121,10 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
         : _categories.first.id;
     _isFavorite = existing?.isFavorite ?? false;
     _isPrivate = existing?.isPrivate ?? false;
+    _reminderAutoOpen = existing?.reminderAutoOpen ?? false;
+    _reminderRepeat = existing?.reminderRepeat ?? 'none';
+    _openMode = existing?.openMode ?? 'smart';
+    _showThumbnail = existing?.showThumbnail;
     _reminderAt = existing?.reminderAt;
     if (_reminderAt != null) {
       _selectedReminderPreset = 'custom';
@@ -106,6 +132,7 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
 
     if (existing != null) {
       _userEditedTitle = true;
+      _userEditedThumb = (existing.thumbnailUrl ?? '').isNotEmpty;
       _userPickedCategory = true;
     } else if (_urlController.text.trim().isNotEmpty) {
       final normalized = UrlHelper.normalizeUrl(_urlController.text);
@@ -130,6 +157,7 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
     _urlController.dispose();
     _titleController.dispose();
     _noteController.dispose();
+    _thumbController.dispose();
     super.dispose();
   }
 
@@ -156,6 +184,12 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
           UrlHelper.normalizeUrl(_urlController.text);
       if (url != null) {
         _refreshCategorySuggestion(url);
+        if (!_userEditedThumb) {
+          final instant = UrlHelper.instantThumbnailUrl(url);
+          if (instant != null && _thumbController.text != instant) {
+            setState(() => _thumbController.text = instant);
+          }
+        }
         if (widget.autoFetchTitle && url != _lastFetchedUrl && !_userEditedTitle) {
           _fetchTitleForUrl(url);
         }
@@ -170,12 +204,19 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
     if (!force && url == _lastFetchedUrl) return;
     _lastFetchedUrl = url;
     setState(() => _isFetchingTitle = true);
-    final fetched = await MetadataService.instance.fetchPageTitle(url);
+    final meta = await MetadataService.instance.fetchMetadata(url);
     if (!mounted) return;
     setState(() {
       _isFetchingTitle = false;
-      if (fetched != null && fetched.isNotEmpty && (force || !_userEditedTitle)) {
-        _titleController.text = fetched;
+      if (meta.title != null &&
+          meta.title!.isNotEmpty &&
+          (force || !_userEditedTitle)) {
+        _titleController.text = meta.title!;
+      }
+      if (meta.thumbnailUrl != null &&
+          meta.thumbnailUrl!.isNotEmpty &&
+          (force || !_userEditedThumb)) {
+        _thumbController.text = meta.thumbnailUrl!;
       }
     });
     _refreshCategorySuggestion(url);
@@ -305,6 +346,7 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
         ? UrlHelper.suggestTitleFromUrl(extracted)
         : _titleController.text.trim();
 
+    final thumbText = _thumbController.text.trim();
     HapticFeedback.lightImpact();
     Navigator.of(context).pop(
       AddEditLinkResult(
@@ -315,6 +357,11 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
         isFavorite: _isFavorite,
         isPrivate: _isPrivate,
         reminderAt: _reminderAt,
+        reminderAutoOpen: _reminderAutoOpen,
+        reminderRepeat: _reminderRepeat,
+        openMode: _openMode,
+        thumbnailUrl: thumbText.isNotEmpty ? thumbText : null,
+        showThumbnail: _showThumbnail,
       ),
     );
   }
@@ -643,7 +690,168 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
                       fontWeight: FontWeight.w500,
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: _reminderAutoOpen,
+                    onChanged: (v) {
+                      HapticFeedback.selectionClick();
+                      setState(() => _reminderAutoOpen = v);
+                    },
+                    secondary: Icon(
+                      Icons.play_circle_outline_rounded,
+                      color: _reminderAutoOpen
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                    title: const Text(
+                      'Auto-open & play on reminder',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                    ),
+                    subtitle: Text(
+                      'Opens app if installed, else Chrome/browser',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final opt in const [
+                        ('none', 'Once'),
+                        ('daily', 'Daily'),
+                        ('weekdays', 'Weekdays'),
+                        ('weekly', 'Weekly'),
+                      ])
+                        ChoiceChip(
+                          label: Text(opt.$2),
+                          selected: _reminderRepeat == opt.$1,
+                          showCheckmark: false,
+                          selectedColor: theme.colorScheme.onSurface,
+                          labelStyle: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: _reminderRepeat == opt.$1
+                                ? theme.colorScheme.surface
+                                : theme.colorScheme.onSurface,
+                          ),
+                          onSelected: (_) {
+                            HapticFeedback.selectionClick();
+                            setState(() => _reminderRepeat = opt.$1);
+                          },
+                        ),
+                    ],
+                  ),
                 ],
+                const SizedBox(height: 16),
+                Text('Open with', style: theme.textTheme.labelLarge),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final opt in [
+                      (
+                        'smart',
+                        UrlHelper.detectPlatformName(_urlController.text) != null
+                            ? '${UrlHelper.detectPlatformName(_urlController.text)} if installed'
+                            : 'Smart (app if installed)'
+                      ),
+                      ('browser', 'Browser / Chrome'),
+                      ('app', 'Prefer app'),
+                    ])
+                      ChoiceChip(
+                        label: Text(opt.$2),
+                        selected: _openMode == opt.$1,
+                        showCheckmark: false,
+                        selectedColor: theme.colorScheme.onSurface,
+                        labelStyle: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: _openMode == opt.$1
+                              ? theme.colorScheme.surface
+                              : theme.colorScheme.onSurface,
+                        ),
+                        onSelected: (_) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _openMode = opt.$1);
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Text('Thumbnail preview', style: theme.textTheme.labelLarge),
+                    const Spacer(),
+                    DropdownButton<String>(
+                      value: _showThumbnail == null
+                          ? 'auto'
+                          : (_showThumbnail! ? 'show' : 'hide'),
+                      underline: const SizedBox.shrink(),
+                      isDense: true,
+                      onChanged: (v) {
+                        setState(() {
+                          _showThumbnail =
+                              v == 'auto' ? null : (v == 'show');
+                        });
+                      },
+                      items: const [
+                        DropdownMenuItem(value: 'auto', child: Text('Follow global')),
+                        DropdownMenuItem(value: 'show', child: Text('Always show')),
+                        DropdownMenuItem(value: 'hide', child: Text('Hide')),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                if (_thumbController.text.trim().isNotEmpty &&
+                    _showThumbnail != false) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 8,
+                      child: Image.network(
+                        _thumbController.text.trim(),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(
+                          color: theme.colorScheme.surfaceContainer,
+                          alignment: Alignment.center,
+                          child: Text(
+                            'Preview unavailable',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                TextFormField(
+                  controller: _thumbController,
+                  keyboardType: TextInputType.url,
+                  onChanged: (_) {
+                    _userEditedThumb = true;
+                    setState(() {});
+                  },
+                  decoration: InputDecoration(
+                    labelText: 'Thumbnail URL (optional)',
+                    hintText: 'Auto-filled for YouTube, Spotify & web previews',
+                    prefixIcon: const Icon(Icons.image_outlined, size: 20),
+                    suffixIcon: _thumbController.text.isNotEmpty
+                        ? IconButton(
+                            tooltip: 'Clear thumbnail',
+                            icon: const Icon(Icons.close_rounded, size: 18),
+                            onPressed: () {
+                              _userEditedThumb = true;
+                              setState(() => _thumbController.clear());
+                            },
+                          )
+                        : null,
+                  ),
+                ),
                 const SizedBox(height: 14),
                 const Divider(),
                 SwitchListTile(
