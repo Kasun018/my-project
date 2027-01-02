@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/link_item.dart';
 
-class SettingsSheet extends StatelessWidget {
+class SettingsSheet extends StatefulWidget {
   final ThemeMode themeMode;
   final bool clipboardAutoDetect;
   final bool openInChromeByDefault;
@@ -14,13 +14,13 @@ class SettingsSheet extends StatelessWidget {
   final int privateLinks;
   final int totalCategories;
   final ValueChanged<ThemeMode> onThemeModeChanged;
-  final ValueChanged<bool> onClipboardAutoDetectChanged;
-  final ValueChanged<bool> onOpenInChromeChanged;
-  final ValueChanged<bool> onCleanTrackingChanged;
-  final ValueChanged<bool> onAutoFetchTitleChanged;
-  final ValueChanged<bool> onAppLockChanged;
-  final ValueChanged<bool> onPrivacyScreenChanged;
-  final ValueChanged<AutoLockTimeout> onAutoLockTimeoutChanged;
+  final Future<void> Function(bool) onClipboardAutoDetectChanged;
+  final Future<void> Function(bool) onOpenInChromeChanged;
+  final Future<void> Function(bool) onCleanTrackingChanged;
+  final Future<void> Function(bool) onAutoFetchTitleChanged;
+  final Future<bool> Function(bool) onAppLockChanged;
+  final Future<void> Function(bool) onPrivacyScreenChanged;
+  final Future<void> Function(AutoLockTimeout) onAutoLockTimeoutChanged;
   final VoidCallback onExportEncryptedBackup;
   final VoidCallback onExportJsonFile;
   final VoidCallback onCopyBackupJson;
@@ -60,8 +60,41 @@ class SettingsSheet extends StatelessWidget {
   });
 
   @override
+  State<SettingsSheet> createState() => _SettingsSheetState();
+}
+
+class _SettingsSheetState extends State<SettingsSheet> {
+  late ThemeMode _themeMode;
+  late bool _clipboardAutoDetect;
+  late bool _openInChromeByDefault;
+  late bool _cleanTrackingUrls;
+  late bool _autoFetchTitle;
+  late bool _appLockEnabled;
+  late bool _privacyScreenEnabled;
+  late AutoLockTimeout _autoLockTimeout;
+
+  @override
+  void initState() {
+    super.initState();
+    _themeMode = widget.themeMode;
+    _clipboardAutoDetect = widget.clipboardAutoDetect;
+    _openInChromeByDefault = widget.openInChromeByDefault;
+    _cleanTrackingUrls = widget.cleanTrackingUrls;
+    _autoFetchTitle = widget.autoFetchTitle;
+    _appLockEnabled = widget.appLockEnabled;
+    _privacyScreenEnabled = widget.privacyScreenEnabled;
+    _autoLockTimeout = widget.autoLockTimeout;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final summaryParts = [
+      '${widget.totalLinks} ${widget.totalLinks == 1 ? 'link' : 'links'}',
+      if (widget.privateLinks > 0) '${widget.privateLinks} private',
+      '${widget.totalCategories} folders',
+    ].join(' · ');
+
     return SafeArea(
       top: false,
       child: DraggableScrollableSheet(
@@ -70,74 +103,80 @@ class SettingsSheet extends StatelessWidget {
         minChildSize: 0.5,
         maxChildSize: 0.95,
         builder: (context, controller) {
-          return ListView(
-            controller: controller,
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const SizedBox(height: 12),
               Center(
                 child: Container(
-                  width: 40,
+                  width: 36,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.outlineVariant,
+                    color: theme.colorScheme.outline,
                     borderRadius: BorderRadius.circular(999),
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-              Text(
-                'Settings & Security',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Settings', style: theme.textTheme.titleLarge),
+                    const SizedBox(height: 4),
+                    Text(
+                      '$summaryParts · Saved privately on this phone',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                '$totalLinks saved links ($privateLinks private) · $totalCategories folders · AES-256 Keystore encrypted',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 18),
-
-              // SECURITY & PRIVACY
-              Text(
-                'SECURITY & PRIVACY',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  letterSpacing: 1.1,
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 8),
+              const Divider(),
+              Expanded(
+                child: ListView(
+                  controller: controller,
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
+                  children: [
+                    // Privacy & lock
+              _SectionHeading(title: 'Privacy & lock'),
               Card(
                 child: Column(
                   children: [
                     SwitchListTile(
-                      value: appLockEnabled,
-                      onChanged: onAppLockChanged,
+                      value: _appLockEnabled,
+                      onChanged: (enable) async {
+                        final applied = await widget.onAppLockChanged(enable);
+                        if (!mounted || !applied) return;
+                        setState(() {
+                          _appLockEnabled = enable;
+                          if (enable) _privacyScreenEnabled = true;
+                        });
+                      },
                       secondary: const Icon(Icons.fingerprint_rounded),
                       title: const Text(
-                        'App Lock (Fingerprint / PIN)',
+                        'Lock with fingerprint or PIN',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      subtitle: const Text(
-                        'Require biometric or screen lock to open LinkVault',
+                      subtitle: Text(
+                        'Ask before opening LinkVault',
+                        style: theme.textTheme.bodySmall,
                       ),
                     ),
-                    if (appLockEnabled) ...[
-                      const Divider(height: 1),
+                    if (_appLockEnabled) ...[
+                      const Divider(indent: 56),
                       ListTile(
                         leading: const Icon(Icons.timer_outlined),
                         title: const Text(
-                          'Auto-lock timeout',
+                          'Lock after leaving app',
                           style: TextStyle(fontWeight: FontWeight.w600),
                         ),
                         trailing: DropdownButton<AutoLockTimeout>(
-                          value: autoLockTimeout,
+                          value: _autoLockTimeout,
                           underline: const SizedBox.shrink(),
-                          onChanged: (val) {
-                            if (val != null) onAutoLockTimeoutChanged(val);
+                          onChanged: (val) async {
+                            if (val == null) return;
+                            setState(() => _autoLockTimeout = val);
+                            await widget.onAutoLockTimeoutChanged(val);
                           },
                           items: AutoLockTimeout.values
                               .map(
@@ -150,300 +189,330 @@ class SettingsSheet extends StatelessWidget {
                         ),
                       ),
                     ],
-                    const Divider(height: 1),
+                    const Divider(indent: 56),
                     SwitchListTile(
-                      value: privacyScreenEnabled,
-                      onChanged: onPrivacyScreenChanged,
-                      secondary: const Icon(Icons.security_rounded),
+                      value: _privacyScreenEnabled,
+                      onChanged: (val) async {
+                        setState(() => _privacyScreenEnabled = val);
+                        await widget.onPrivacyScreenChanged(val);
+                      },
+                      secondary: const Icon(Icons.visibility_off_outlined),
                       title: const Text(
-                        'Block Screenshots & Recents',
+                        'Hide previews & screenshots',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      subtitle: const Text(
-                        'Prevents screenshots, screen recording & app preview leaks',
+                      subtitle: Text(
+                        'Blurs recent apps and blocks screen captures',
+                        style: theme.textTheme.bodySmall,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 22),
 
-              // APPEARANCE
-              Text(
-                'APPEARANCE',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  letterSpacing: 1.1,
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 8),
+              // Appearance
+              _SectionHeading(title: 'Appearance'),
               SegmentedButton<ThemeMode>(
                 segments: const [
                   ButtonSegment(
                     value: ThemeMode.system,
-                    label: Text('System'),
-                    icon: Icon(Icons.brightness_auto_rounded, size: 18),
+                    label: Text('Match phone'),
+                    icon: Icon(Icons.brightness_auto_rounded, size: 17),
                   ),
                   ButtonSegment(
                     value: ThemeMode.light,
                     label: Text('Light'),
-                    icon: Icon(Icons.light_mode_rounded, size: 18),
+                    icon: Icon(Icons.light_mode_outlined, size: 17),
                   ),
                   ButtonSegment(
                     value: ThemeMode.dark,
                     label: Text('Dark'),
-                    icon: Icon(Icons.dark_mode_rounded, size: 18),
+                    icon: Icon(Icons.dark_mode_outlined, size: 17),
                   ),
                 ],
-                selected: {themeMode},
+                selected: {_themeMode},
                 onSelectionChanged: (set) {
-                  if (set.isNotEmpty) onThemeModeChanged(set.first);
+                  if (set.isEmpty) return;
+                  final next = set.first;
+                  setState(() => _themeMode = next);
+                  widget.onThemeModeChanged(next);
                 },
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 22),
 
-              // SMART LINK TOOLS
-              Text(
-                'SMART LINK TOOLS',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  letterSpacing: 1.1,
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 8),
+              // Browsing & smart helpers
+              _SectionHeading(title: 'Browsing & helpful tools'),
               Card(
                 child: Column(
                   children: [
                     SwitchListTile(
-                      value: openInChromeByDefault,
-                      onChanged: onOpenInChromeChanged,
+                      value: _openInChromeByDefault,
+                      onChanged: (val) async {
+                        setState(() => _openInChromeByDefault = val);
+                        await widget.onOpenInChromeChanged(val);
+                      },
                       secondary: const Icon(Icons.open_in_browser_rounded),
                       title: const Text(
-                        'Open links in Chrome',
+                        'Open in Chrome by default',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      subtitle: const Text(
-                        'Falls back to default browser if Chrome is missing',
+                      subtitle: Text(
+                        'Uses your regular browser if Chrome isn’t installed',
+                        style: theme.textTheme.bodySmall,
                       ),
                     ),
-                    const Divider(height: 1),
+                    const Divider(indent: 56),
                     SwitchListTile(
-                      value: clipboardAutoDetect,
-                      onChanged: onClipboardAutoDetectChanged,
+                      value: _clipboardAutoDetect,
+                      onChanged: (val) async {
+                        setState(() => _clipboardAutoDetect = val);
+                        await widget.onClipboardAutoDetectChanged(val);
+                      },
                       secondary: const Icon(Icons.content_paste_go_rounded),
                       title: const Text(
-                        'Detect copied links',
+                        'Spot copied links',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      subtitle: const Text(
-                        'Offers to save a copied URL when you open LinkVault',
+                      subtitle: Text(
+                        'Quietly offers to save links you copied when you return',
+                        style: theme.textTheme.bodySmall,
                       ),
                     ),
-                    const Divider(height: 1),
+                    const Divider(indent: 56),
                     SwitchListTile(
-                      value: cleanTrackingUrls,
-                      onChanged: onCleanTrackingChanged,
+                      value: _cleanTrackingUrls,
+                      onChanged: (val) async {
+                        setState(() => _cleanTrackingUrls = val);
+                        await widget.onCleanTrackingChanged(val);
+                      },
                       secondary: const Icon(Icons.cleaning_services_rounded),
                       title: const Text(
-                        'Strip tracking parameters',
+                        'Clean messy tracking links',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      subtitle: const Text(
-                        'Removes fbclid, utm_*, si & gclid when saving links',
+                      subtitle: Text(
+                        'Removes extra ad tags like utm, fbclid, and gclid',
+                        style: theme.textTheme.bodySmall,
                       ),
                     ),
-                    const Divider(height: 1),
+                    const Divider(indent: 56),
                     SwitchListTile(
-                      value: autoFetchTitle,
-                      onChanged: onAutoFetchTitleChanged,
-                      secondary: const Icon(Icons.auto_awesome_rounded),
+                      value: _autoFetchTitle,
+                      onChanged: (val) async {
+                        setState(() => _autoFetchTitle = val);
+                        await widget.onAutoFetchTitleChanged(val);
+                      },
+                      secondary: const Icon(Icons.title_rounded),
                       title: const Text(
-                        'Auto-fetch page title',
+                        'Fill in page titles automatically',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      subtitle: const Text(
-                        'Fetches website title without sending cookies',
+                      subtitle: Text(
+                        'Checks the page title privately without sending cookies',
+                        style: theme.textTheme.bodySmall,
                       ),
                     ),
-                    const Divider(height: 1),
+                    const Divider(indent: 56),
                     ListTile(
-                      leading: const Icon(Icons.folder_copy_outlined),
+                      leading: const Icon(Icons.folder_outlined),
                       title: const Text(
-                        'Manage categories',
+                        'Manage folders',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      subtitle: Text('$totalCategories categories'),
+                      subtitle: Text(
+                        '${widget.totalCategories} folders',
+                        style: theme.textTheme.bodySmall,
+                      ),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () {
                         Navigator.of(context).pop();
-                        onManageCategories();
+                        widget.onManageCategories();
                       },
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 22),
 
-              // HOW TO SAVE WHEN COPYING
-              Text(
-                'QUICK SAVE SHORTCUTS',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  letterSpacing: 1.1,
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 8),
+              // Shortcuts
+              _SectionHeading(title: 'Faster ways to save'),
               const Card(
                 child: Padding(
-                  padding: EdgeInsets.all(14),
+                  padding: EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _TipRow(
-                        icon: Icons.share_rounded,
-                        text: 'In Chrome or any app, tap Share -> Save to LinkVault.',
+                        icon: Icons.share_outlined,
+                        text: 'Tap Share → Save to LinkVault from Chrome or any app.',
                       ),
-                      SizedBox(height: 8),
+                      SizedBox(height: 10),
                       _TipRow(
                         icon: Icons.text_fields_rounded,
-                        text: 'Select a link anywhere and tap Save to LinkVault next to Copy.',
+                        text: 'Select a link in text and choose Save to LinkVault.',
                       ),
-                      SizedBox(height: 8),
+                      SizedBox(height: 10),
                       _TipRow(
-                        icon: Icons.dashboard_customize_rounded,
-                        text: 'Add the "Save Copied" tile to your Quick Settings notification panel.',
+                        icon: Icons.dashboard_customize_outlined,
+                        text: 'Add the “Save Copied” tile to Quick Settings.',
                       ),
-                      SizedBox(height: 8),
+                      SizedBox(height: 10),
                       _TipRow(
-                        icon: Icons.touch_app_rounded,
-                        text: 'Long-press the LinkVault app icon for the "Save Copied" shortcut.',
+                        icon: Icons.touch_app_outlined,
+                        text: 'Long-press the LinkVault icon for a quick save.',
                       ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 22),
 
-              // BACKUP & RESTORE
-              Text(
-                'ENCRYPTED BACKUP & RESTORE',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  letterSpacing: 1.1,
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.primary,
-                ),
-              ),
-              const SizedBox(height: 8),
+              // Backups
+              _SectionHeading(title: 'Backups'),
               Card(
                 child: Column(
                   children: [
                     ListTile(
                       leading: Icon(
-                        Icons.enhanced_encryption_rounded,
+                        Icons.enhanced_encryption_outlined,
                         color: theme.colorScheme.primary,
                       ),
                       title: const Text(
-                        'Export encrypted backup (.lvault)',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: const Text(
-                        'Password-protected AES-256-GCM file (Recommended)',
-                      ),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        onExportEncryptedBackup();
-                      },
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.upload_file_rounded),
-                      title: const Text(
-                        'Export plain JSON (.json)',
+                        'Encrypted backup',
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      subtitle: const Text('Unencrypted backup file'),
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        onExportJsonFile();
-                      },
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: const Icon(Icons.copy_all_rounded),
-                      title: const Text(
-                        'Copy backup JSON',
-                        style: TextStyle(fontWeight: FontWeight.w600),
+                      subtitle: Text(
+                        'Password-protected .lvault file (recommended)',
+                        style: theme.textTheme.bodySmall,
                       ),
-                      subtitle: const Text('Copy backup data to clipboard'),
                       onTap: () {
                         Navigator.of(context).pop();
-                        onCopyBackupJson();
+                        widget.onExportEncryptedBackup();
                       },
                     ),
-                    const Divider(height: 1),
+                    const Divider(indent: 56),
                     ListTile(
-                      leading: const Icon(Icons.download_rounded),
+                      leading: const Icon(Icons.upload_file_outlined),
                       title: const Text(
-                        'Import backup (.lvault / .json)',
-                        style: TextStyle(fontWeight: FontWeight.w600),
+                        'Plain JSON backup',
+                        style: TextStyle(fontWeight: FontWeight.w500),
                       ),
-                      subtitle: const Text('Restore & merge encrypted or plain backups'),
+                      subtitle: Text(
+                        'Unencrypted copy for moving between devices',
+                        style: theme.textTheme.bodySmall,
+                      ),
                       onTap: () {
                         Navigator.of(context).pop();
-                        onImportJsonFile();
+                        widget.onExportJsonFile();
                       },
                     ),
-                    const Divider(height: 1),
+                    const Divider(indent: 56),
+                    ListTile(
+                      leading: const Icon(Icons.copy_all_outlined),
+                      title: const Text(
+                        'Copy backup text',
+                        style: TextStyle(fontWeight: FontWeight.w500),
+                      ),
+                      subtitle: Text(
+                        'Copy your links as JSON to clipboard',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        widget.onCopyBackupJson();
+                      },
+                    ),
+                    const Divider(indent: 56),
+                    ListTile(
+                      leading: const Icon(Icons.download_outlined),
+                      title: const Text(
+                        'Restore from a file',
+                        style: TextStyle(fontWeight: FontWeight.w500),
+                      ),
+                      subtitle: Text(
+                        'Merges .lvault or .json without losing current links',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        widget.onImportJsonFile();
+                      },
+                    ),
+                    const Divider(indent: 56),
                     ListTile(
                       leading: const Icon(Icons.assignment_returned_outlined),
                       title: const Text(
-                        'Import from pasted JSON',
-                        style: TextStyle(fontWeight: FontWeight.w600),
+                        'Restore from pasted text',
+                        style: TextStyle(fontWeight: FontWeight.w500),
                       ),
-                      subtitle: const Text('Paste backup JSON directly'),
+                      subtitle: Text(
+                        'Paste backup JSON directly',
+                        style: theme.textTheme.bodySmall,
+                      ),
                       onTap: () {
                         Navigator.of(context).pop();
-                        onPasteBackupJson();
+                        widget.onPasteBackupJson();
                       },
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
-              if (totalLinks > 0)
+              const SizedBox(height: 22),
+              if (widget.totalLinks > 0)
                 OutlinedButton.icon(
                   onPressed: () {
                     Navigator.of(context).pop();
-                    onClearAllLinks();
+                    widget.onClearAllLinks();
                   },
                   style: OutlinedButton.styleFrom(
                     foregroundColor: theme.colorScheme.error,
                     side: BorderSide(
-                      color: theme.colorScheme.error.withValues(alpha: 0.45),
+                      color: theme.colorScheme.error.withValues(alpha: 0.4),
                     ),
-                    minimumSize: const Size.fromHeight(46),
+                    minimumSize: const Size.fromHeight(48),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
                   ),
                   icon: const Icon(Icons.delete_sweep_outlined),
-                  label: const Text('Clear all links'),
+                  label: const Text('Delete all saved links'),
                 ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Center(
                 child: Text(
-                  'LinkVault v1.1.0 · Hardware-encrypted local vault',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+                  'LinkVault v1.2.0 · Encrypted on your phone',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+                  ],
                 ),
               ),
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _SectionHeading extends StatelessWidget {
+  final String title;
+
+  const _SectionHeading({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      child: Text(
+        title,
+        style: theme.textTheme.labelMedium?.copyWith(
+          fontSize: 13,
+          color: theme.colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -462,11 +531,15 @@ class _TipRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(icon, size: 17, color: theme.colorScheme.primary),
-        const SizedBox(width: 10),
+        const SizedBox(width: 12),
         Expanded(
           child: Text(
             text,
-            style: theme.textTheme.bodySmall?.copyWith(height: 1.35),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurface,
+              fontSize: 13.5,
+              height: 1.4,
+            ),
           ),
         ),
       ],

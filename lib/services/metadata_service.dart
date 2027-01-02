@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'link_intelligence.dart';
 
 class MetadataService {
   MetadataService._();
@@ -32,7 +33,7 @@ class MetadataService {
           .timeout(const Duration(seconds: 4));
       request.headers.set(
         HttpHeaders.userAgentHeader,
-        'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 LinkVault/1.1',
+        'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 LinkVault/1.2',
       );
       request.headers.set(HttpHeaders.acceptHeader, 'text/html,application/xhtml+xml');
       // Never send cookies when fetching metadata.
@@ -63,9 +64,10 @@ class MetadataService {
       final rawTitle = ogMatch?.group(1) ?? _titleRegex.firstMatch(html)?.group(1);
       if (rawTitle == null) return null;
 
-      final cleaned = _decodeHtmlEntities(rawTitle)
+      final decoded = _decodeHtmlEntities(rawTitle)
           .replaceAll(RegExp(r'\s+'), ' ')
           .trim();
+      final cleaned = LinkIntelligence.cleanPageTitle(decoded, url: url);
       if (cleaned.isEmpty || cleaned.length > 140) {
         return cleaned.isEmpty ? null : '${cleaned.substring(0, 137)}...';
       }

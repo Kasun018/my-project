@@ -1,4 +1,6 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import '../theme/app_theme.dart';
 
 class LockScreen extends StatefulWidget {
   final Future<void> Function() onUnlockPressed;
@@ -35,75 +37,75 @@ class _LockScreenState extends State<LockScreen> {
       body: SafeArea(
         child: Center(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
+            padding: const EdgeInsets.symmetric(horizontal: 36),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
-                  width: 82,
-                  height: 82,
+                  width: 72,
+                  height: 72,
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF4F46E5), Color(0xFF0D9488)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(24),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF4F46E5).withValues(alpha: 0.28),
-                        blurRadius: 18,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
+                    color: AppTheme.softAccentSurface(context),
+                    borderRadius: BorderRadius.circular(22),
                   ),
-                  child: const Icon(
-                    Icons.lock_rounded,
-                    color: Colors.white,
-                    size: 40,
+                  child: Icon(
+                    Icons.lock_outline_rounded,
+                    color: theme.colorScheme.primary,
+                    size: 32,
                   ),
                 ),
                 const SizedBox(height: 24),
                 Text(
-                  'LinkVault is Locked',
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                  'Your links are locked',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineSmall,
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Text(
-                  'Verify with your fingerprint, face, or device PIN to access your saved links.',
+                  'Use your fingerprint, face, or screen lock to open LinkVault.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
-                    height: 1.4,
                   ),
                 ),
                 if (widget.errorMessage != null &&
                     widget.errorMessage!.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Text(
-                    widget.errorMessage!,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.error,
-                      fontWeight: FontWeight.w600,
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.errorContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      widget.errorMessage!,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onErrorContainer,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
                 ],
-                const SizedBox(height: 28),
+                const SizedBox(height: 30),
                 FilledButton.icon(
-                  onPressed: widget.onUnlockPressed,
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    widget.onUnlockPressed();
+                  },
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(220, 50),
+                    minimumSize: const Size(200, 52),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
                     ),
                   ),
-                  icon: const Icon(Icons.fingerprint_rounded),
+                  icon: const Icon(Icons.fingerprint_rounded, size: 22),
                   label: const Text(
-                    'Unlock Vault',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                    'Unlock',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5),
                   ),
                 ),
               ],

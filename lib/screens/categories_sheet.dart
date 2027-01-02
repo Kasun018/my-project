@@ -14,6 +14,7 @@ class _CategoryEditorDialogState extends State<CategoryEditorDialog> {
   late final TextEditingController _nameController;
   late int _selectedColor;
   late String _selectedIconKey;
+  String? _nameError;
 
   @override
   void initState() {
@@ -31,7 +32,10 @@ class _CategoryEditorDialogState extends State<CategoryEditorDialog> {
 
   void _save() {
     final name = _nameController.text.trim();
-    if (name.isEmpty) return;
+    if (name.isEmpty) {
+      setState(() => _nameError = 'Give this folder a short name');
+      return;
+    }
     final id = widget.existing?.id ??
         'cat_${DateTime.now().microsecondsSinceEpoch}';
     Navigator.of(context).pop(
@@ -49,7 +53,7 @@ class _CategoryEditorDialogState extends State<CategoryEditorDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: Text(widget.existing == null ? 'New Category' : 'Edit Category'),
+      title: Text(widget.existing == null ? 'New folder' : 'Edit folder'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -59,61 +63,74 @@ class _CategoryEditorDialogState extends State<CategoryEditorDialog> {
               controller: _nameController,
               autofocus: true,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Category name',
-                hintText: 'e.g. Shopping, Banking, News',
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'Folder name',
+                hintText: 'Reading, Receipts, Trips…',
+                errorText: _nameError,
               ),
               onSubmitted: (_) => _save(),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             Text('Color', style: theme.textTheme.labelMedium),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 10,
               runSpacing: 10,
               children: categoryColorPalette.map((colorVal) {
                 final selected = colorVal == _selectedColor;
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedColor = colorVal),
-                  child: Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: Color(colorVal),
-                      shape: BoxShape.circle,
-                      border: selected
-                          ? Border.all(
-                              color: theme.colorScheme.onSurface,
-                              width: 2.5,
+                return Semantics(
+                  label: selected ? 'Selected color' : 'Choose color',
+                  button: true,
+                  child: InkWell(
+                    onTap: () => setState(() => _selectedColor = colorVal),
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: Color(colorVal),
+                        shape: BoxShape.circle,
+                        border: selected
+                            ? Border.all(
+                                color: theme.colorScheme.onSurface,
+                                width: 2.5,
+                              )
+                            : null,
+                      ),
+                      child: selected
+                          ? const Icon(
+                              Icons.check_rounded,
+                              color: Colors.white,
+                              size: 17,
                             )
                           : null,
                     ),
-                    child: selected
-                        ? const Icon(Icons.check, color: Colors.white, size: 17)
-                        : null,
                   ),
                 );
               }).toList(),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             Text('Icon', style: theme.textTheme.labelMedium),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: categoryIcons.entries.map((entry) {
                 final selected = entry.key == _selectedIconKey;
                 return InkWell(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                   onTap: () => setState(() => _selectedIconKey = entry.key),
                   child: Container(
-                    width: 40,
-                    height: 40,
+                    width: 42,
+                    height: 42,
                     decoration: BoxDecoration(
                       color: selected
-                          ? Color(_selectedColor).withValues(alpha: 0.2)
+                          ? Color(_selectedColor).withValues(alpha: 0.16)
                           : theme.colorScheme.surfaceContainer,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: selected
                             ? Color(_selectedColor)
@@ -142,7 +159,7 @@ class _CategoryEditorDialogState extends State<CategoryEditorDialog> {
         ),
         FilledButton(
           onPressed: _save,
-          child: Text(widget.existing == null ? 'Add' : 'Save'),
+          child: Text(widget.existing == null ? 'Create' : 'Save'),
         ),
       ],
     );
@@ -180,28 +197,33 @@ class CategoriesSheet extends StatelessWidget {
             children: [
               const SizedBox(height: 12),
               Container(
-                width: 40,
+                width: 36,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.outlineVariant,
+                  color: theme.colorScheme.outline,
                   borderRadius: BorderRadius.circular(999),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 14, 8),
+                padding: const EdgeInsets.fromLTRB(20, 16, 16, 10),
                 child: Row(
                   children: [
-                    Text(
-                      'Categories',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Folders', style: theme.textTheme.titleLarge),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Keep similar links together',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
                     ),
                     const Spacer(),
                     FilledButton.tonalIcon(
                       onPressed: onAddCategory,
                       icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('New'),
+                      label: const Text('New folder'),
                     ),
                   ],
                 ),
@@ -209,7 +231,7 @@ class CategoriesSheet extends StatelessWidget {
               Expanded(
                 child: ListView.builder(
                   controller: controller,
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                   itemCount: categories.length,
                   itemBuilder: (ctx, index) {
                     final cat = categories[index];
@@ -218,33 +240,37 @@ class CategoriesSheet extends StatelessWidget {
                     return Card(
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
+                        contentPadding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
                         leading: Container(
                           width: 40,
                           height: 40,
                           decoration: BoxDecoration(
-                            color: cat.color.withValues(alpha: 0.15),
+                            color: cat.color.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Icon(cat.icon, color: cat.color, size: 20),
                         ),
                         title: Text(
                           cat.name,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                          style: theme.textTheme.titleSmall,
                         ),
                         subtitle: Text(
-                          '$count ${count == 1 ? 'link' : 'links'}',
+                          count == 0
+                              ? 'Empty'
+                              : '$count ${count == 1 ? 'link' : 'links'}',
+                          style: theme.textTheme.bodySmall,
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
-                              tooltip: 'Edit category',
+                              tooltip: 'Edit ${cat.name}',
                               icon: const Icon(Icons.edit_outlined, size: 20),
                               onPressed: () => onEditCategory(cat),
                             ),
                             if (canDelete)
                               IconButton(
-                                tooltip: 'Delete category',
+                                tooltip: 'Remove ${cat.name}',
                                 icon: Icon(
                                   Icons.delete_outline_rounded,
                                   size: 20,

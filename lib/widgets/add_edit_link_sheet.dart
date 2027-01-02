@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/link_item.dart';
+import '../services/link_intelligence.dart';
 import '../services/metadata_service.dart';
+import '../theme/app_theme.dart';
 
 class AddEditLinkResult {
   final String title;
@@ -60,9 +62,13 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
   late bool _isFavorite;
   late bool _isPrivate;
   DateTime? _reminderAt;
+  String? _selectedReminderPreset; // '1h', '8pm', '9am', 'custom'
 
   bool _isFetchingTitle = false;
   bool _userEditedTitle = false;
+  bool _userPickedCategory = false;
+  bool _autoCleanedTracking = false;
+  String? _suggestedCategoryId;
   String? _lastFetchedUrl;
   Timer? _debounce;
 
@@ -72,9 +78,13 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
     _categories = List<LinkCategory>.from(widget.categories);
     final existing = widget.existing;
     final rawInitialUrl = existing?.url ?? widget.initialUrl ?? '';
-    final cleanedInitial = widget.cleanTrackingUrls && rawInitialUrl.isNotEmpty
+    final hadTracking =
+        rawInitialUrl.isNotEmpty && UrlHelper.hasTrackingParams(rawInitialUrl);
+    final cleanedInitial = widget.cleanTrackingUrls && hadTracking
         ? UrlHelper.cleanTrackingParams(rawInitialUrl)
         : rawInitialUrl;
+    _autoCleanedTracking =
+        widget.cleanTrackingUrls && hadTracking && cleanedInitial != rawInitialUrl;
 
     _urlController = TextEditingController(text: cleanedInitial);
     _titleController = TextEditingController(
@@ -90,15 +100,20 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
     _isFavorite = existing?.isFavorite ?? false;
     _isPrivate = existing?.isPrivate ?? false;
     _reminderAt = existing?.reminderAt;
+    if (_reminderAt != null) {
+      _selectedReminderPreset = 'custom';
+    }
 
     if (existing != null) {
       _userEditedTitle = true;
+      _userPickedCategory = true;
     } else if (_urlController.text.trim().isNotEmpty) {
       final normalized = UrlHelper.normalizeUrl(_urlController.text);
       if (normalized != null) {
         if (_titleController.text.trim().isEmpty) {
           _titleController.text = UrlHelper.suggestTitleFromUrl(normalized);
         }
+        _refreshCategorySuggestion(normalized);
         if (widget.autoFetchTitle && (widget.initialTitle ?? '').trim().isEmpty) {
           _fetchTitleForUrl(normalized);
         }
@@ -118,15 +133,34 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
     super.dispose();
   }
 
+  void _refreshCategorySuggestion(String url) {
+    if (widget.existing != null || _userPickedCategory) return;
+    final suggestion = LinkIntelligence.suggestCategoryId(
+      url,
+      title: _titleController.text,
+      categories: _categories,
+    );
+    if (suggestion != null && suggestion != _selectedCategoryId) {
+      setState(() => _suggestedCategoryId = suggestion);
+    } else if (_suggestedCategoryId != null && suggestion == _selectedCategoryId) {
+      setState(() => _suggestedCategoryId = null);
+    }
+  }
+
   void _onUrlChanged() {
-    if (widget.existing != null || !widget.autoFetchTitle) return;
+    if (widget.existing != null) return;
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 550), () {
+    _debounce = Timer(const Duration(milliseconds: 500), () {
       if (!mounted) return;
       final url = UrlHelper.extractFirstUrl(_urlController.text) ??
           UrlHelper.normalizeUrl(_urlController.text);
-      if (url != null && url != _lastFetchedUrl && !_userEditedTitle) {
-        _fetchTitleForUrl(url);
+      if (url != null) {
+        _refreshCategorySuggestion(url);
+        if (widget.autoFetchTitle && url != _lastFetchedUrl && !_userEditedTitle) {
+          _fetchTitleForUrl(url);
+        }
+      } else if (_suggestedCategoryId != null) {
+        setState(() => _suggestedCategoryId = null);
       }
     });
   }
@@ -144,6 +178,7 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
         _titleController.text = fetched;
       }
     });
+    _refreshCategorySuggestion(url);
   }
 
   Future<void> _pasteFromClipboard() async {
@@ -152,24 +187,29 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
     if (raw.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Clipboard is empty')),
+        const SnackBar(content: Text('Your clipboard is empty right now')),
       );
       return;
     }
     var extracted = UrlHelper.extractFirstUrl(raw) ?? raw;
-    if (widget.cleanTrackingUrls) {
+    final hadTracking = UrlHelper.hasTrackingParams(extracted);
+    if (widget.cleanTrackingUrls && hadTracking) {
       extracted = UrlHelper.cleanTrackingParams(extracted);
     }
     setState(() {
       _urlController.text = extracted;
+      _autoCleanedTracking = widget.cleanTrackingUrls && hadTracking;
       final normalized = UrlHelper.normalizeUrl(extracted);
       if (normalized != null && !_userEditedTitle) {
         _titleController.text = UrlHelper.suggestTitleFromUrl(normalized);
       }
     });
     final normalized = UrlHelper.normalizeUrl(extracted);
-    if (normalized != null && widget.autoFetchTitle) {
-      _fetchTitleForUrl(normalized, force: !_userEditedTitle);
+    if (normalized != null) {
+      _refreshCategorySuggestion(normalized);
+      if (widget.autoFetchTitle) {
+        _fetchTitleForUrl(normalized, force: !_userEditedTitle);
+      }
     }
   }
 
@@ -186,8 +226,10 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
 
   void _cleanUrlNow() {
     final cleaned = UrlHelper.cleanTrackingParams(_urlController.text);
+    HapticFeedback.selectionClick();
     setState(() {
       _urlController.text = cleaned;
+      _autoCleanedTracking = true;
     });
   }
 
@@ -216,11 +258,14 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
     );
     if (chosen.isBefore(DateTime.now())) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please pick a future time')),
+        const SnackBar(content: Text('Pick a time in the future')),
       );
       return;
     }
-    setState(() => _reminderAt = chosen);
+    setState(() {
+      _reminderAt = chosen;
+      _selectedReminderPreset = 'custom';
+    });
   }
 
   DateTime _tonightAt8() {
@@ -234,11 +279,17 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
     return DateTime(now.year, now.month, now.day, 9, 0);
   }
 
-  String _formatReminderShort(DateTime dt) {
-    final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
-    final minute = dt.minute.toString().padLeft(2, '0');
-    final amPm = dt.hour >= 12 ? 'PM' : 'AM';
-    return '${dt.month}/${dt.day} $hour12:$minute $amPm';
+  void _togglePreset(String key, DateTime target) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (_selectedReminderPreset == key) {
+        _selectedReminderPreset = null;
+        _reminderAt = null;
+      } else {
+        _selectedReminderPreset = key;
+        _reminderAt = target;
+      }
+    });
   }
 
   void _submit() {
@@ -254,6 +305,7 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
         ? UrlHelper.suggestTitleFromUrl(extracted)
         : _titleController.text.trim();
 
+    HapticFeedback.lightImpact();
     Navigator.of(context).pop(
       AddEditLinkResult(
         title: title,
@@ -273,13 +325,18 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
     final isEditing = widget.existing != null;
     final hasTracking = UrlHelper.hasTrackingParams(_urlController.text);
+    final pinColor = AppTheme.pinColor(context);
+
+    final suggestedCat = _suggestedCategoryId == null
+        ? null
+        : _categories.where((c) => c.id == _suggestedCategoryId).firstOrNull;
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
           child: Form(
             key: _formKey,
             child: Column(
@@ -288,10 +345,10 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
               children: [
                 Center(
                   child: Container(
-                    width: 40,
+                    width: 36,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.outlineVariant,
+                      color: theme.colorScheme.outline,
                       borderRadius: BorderRadius.circular(999),
                     ),
                   ),
@@ -300,29 +357,19 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
                 Row(
                   children: [
                     Text(
-                      isEditing ? 'Edit Link' : 'Save New Link',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
+                      isEditing ? 'Edit link' : 'Save a link',
+                      style: theme.textTheme.titleLarge,
                     ),
                     const Spacer(),
+                    // Single clean pin toggle (no duplicate privacy control in header)
                     IconButton(
-                      tooltip: _isPrivate ? 'Private link' : 'Make private',
-                      onPressed: () {
-                        setState(() => _isPrivate = !_isPrivate);
-                      },
-                      icon: Icon(
-                        _isPrivate
-                            ? Icons.lock_rounded
-                            : Icons.lock_open_rounded,
-                        color: _isPrivate
-                            ? theme.colorScheme.primary
-                            : theme.colorScheme.onSurfaceVariant,
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'Pin to favorites',
+                      tooltip: _isFavorite ? 'Unpin link' : 'Pin to top',
                       onPressed: () {
+                        HapticFeedback.selectionClick();
                         setState(() => _isFavorite = !_isFavorite);
                       },
                       icon: Icon(
@@ -330,50 +377,65 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
                             ? Icons.star_rounded
                             : Icons.star_outline_rounded,
                         color: _isFavorite
-                            ? const Color(0xFFF59E0B)
+                            ? pinColor
                             : theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 TextFormField(
                   controller: _urlController,
                   keyboardType: TextInputType.url,
                   textInputAction: TextInputAction.next,
                   autofocus: !isEditing && _urlController.text.isEmpty,
                   decoration: InputDecoration(
-                    labelText: 'Website URL',
+                    labelText: 'Link address',
                     hintText: 'https://example.com',
-                    prefixIcon: const Icon(Icons.link_rounded),
-                    suffixIcon: TextButton.icon(
+                    prefixIcon: const Icon(Icons.link_rounded, size: 20),
+                    suffixIcon: TextButton(
                       onPressed: _pasteFromClipboard,
-                      icon: const Icon(Icons.content_paste_rounded, size: 18),
-                      label: const Text('Paste'),
+                      child: const Text('Paste'),
                     ),
                   ),
                   validator: (value) {
                     final raw = value?.trim() ?? '';
                     if (raw.isEmpty) {
-                      return 'Please enter or paste a link';
+                      return 'Paste or type a website address';
                     }
                     final valid = UrlHelper.extractFirstUrl(raw) ??
                         UrlHelper.normalizeUrl(raw);
                     if (valid == null) {
-                      return 'Enter a valid URL (e.g. youtube.com)';
+                      return 'Try a full link like docs.flutter.dev';
                     }
                     return null;
                   },
                 ),
                 if (hasTracking) ...[
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: ActionChip(
-                      avatar: const Icon(Icons.cleaning_services_rounded, size: 15),
-                      label: const Text('Clean tracking params'),
-                      onPressed: _cleanUrlNow,
-                    ),
+                  const SizedBox(height: 8),
+                  ActionChip(
+                    avatar: const Icon(Icons.cleaning_services_rounded, size: 15),
+                    label: const Text('Clean tracking tags'),
+                    onPressed: _cleanUrlNow,
+                  ),
+                ] else if (_autoCleanedTracking) ...[
+                  const SizedBox(height: 7),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.check_circle_outline_rounded,
+                        size: 14,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Cleaned extra tracking tags from this link',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
                 const SizedBox(height: 12),
@@ -382,22 +444,24 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
                   textInputAction: TextInputAction.next,
                   onChanged: (_) => _userEditedTitle = true,
                   decoration: InputDecoration(
-                    labelText: 'Title (auto-fetched when online)',
-                    hintText: 'My important website',
-                    prefixIcon: const Icon(Icons.title_rounded),
+                    labelText: 'Title',
+                    hintText: _isFetchingTitle
+                        ? 'Getting page title…'
+                        : 'What should we call this?',
+                    prefixIcon: const Icon(Icons.title_rounded, size: 20),
                     suffixIcon: _isFetchingTitle
                         ? const Padding(
-                            padding: EdgeInsets.all(12),
+                            padding: EdgeInsets.all(14),
                             child: SizedBox(
-                              width: 18,
-                              height: 18,
+                              width: 16,
+                              height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             ),
                           )
                         : IconButton(
-                            tooltip: 'Fetch title from website',
+                            tooltip: 'Get title from page',
                             onPressed: _refreshTitle,
-                            icon: const Icon(Icons.auto_awesome_rounded, size: 20),
+                            icon: const Icon(Icons.refresh_rounded, size: 20),
                           ),
                   ),
                 ),
@@ -409,18 +473,62 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
                   textInputAction: TextInputAction.done,
                   decoration: const InputDecoration(
                     labelText: 'Note (optional)',
-                    hintText: 'Why this link is important...',
-                    prefixIcon: Icon(Icons.notes_rounded),
+                    hintText: 'Why you saved this, or a quick reminder…',
+                    prefixIcon: Icon(Icons.notes_rounded, size: 20),
                   ),
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  'Category',
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Text('Folder', style: theme.textTheme.labelLarge),
+                    const Spacer(),
+                    if (suggestedCat != null)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _selectedCategoryId = suggestedCat.id;
+                            _userPickedCategory = true;
+                            _suggestedCategoryId = null;
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.softAccentSurface(context),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: suggestedCat.color,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Suggested: ${suggestedCat.name}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -428,27 +536,40 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
                     ..._categories.map((cat) {
                       final selected = cat.id == _selectedCategoryId;
                       return ChoiceChip(
-                        avatar: Icon(
-                          cat.icon,
-                          size: 16,
-                          color: selected ? Colors.white : cat.color,
+                        avatar: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: selected ? theme.colorScheme.surface : cat.color,
+                            shape: BoxShape.circle,
+                          ),
                         ),
                         label: Text(cat.name),
                         selected: selected,
-                        selectedColor: cat.color,
-                        labelStyle: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: selected ? Colors.white : null,
-                        ),
                         showCheckmark: false,
+                        selectedColor: theme.colorScheme.onSurface,
+                        labelStyle: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: selected
+                              ? theme.colorScheme.surface
+                              : theme.colorScheme.onSurface,
+                        ),
                         onSelected: (_) {
-                          setState(() => _selectedCategoryId = cat.id);
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            _selectedCategoryId = cat.id;
+                            _userPickedCategory = true;
+                            if (_suggestedCategoryId == cat.id) {
+                              _suggestedCategoryId = null;
+                            }
+                          });
                         },
                       );
                     }),
                     if (widget.onCreateCategory != null)
                       ActionChip(
-                        avatar: const Icon(Icons.add_rounded, size: 17),
+                        avatar: const Icon(Icons.add_rounded, size: 16),
                         label: const Text('New'),
                         onPressed: () async {
                           final created = await widget.onCreateCategory!();
@@ -456,101 +577,115 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
                             setState(() {
                               _categories.add(created);
                               _selectedCategoryId = created.id;
+                              _userPickedCategory = true;
+                              _suggestedCategoryId = null;
                             });
                           }
                         },
                       ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
                 Row(
                   children: [
-                    Text(
-                      'Read Later Reminder',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                    Text('Remind me later', style: theme.textTheme.labelLarge),
                     const Spacer(),
                     if (_reminderAt != null)
                       TextButton(
-                        onPressed: () => setState(() => _reminderAt = null),
+                        onPressed: () => setState(() {
+                          _reminderAt = null;
+                          _selectedReminderPreset = null;
+                        }),
                         child: const Text('Clear'),
                       ),
                   ],
                 ),
+                const SizedBox(height: 6),
                 Wrap(
                   spacing: 8,
-                  runSpacing: 6,
+                  runSpacing: 8,
                   children: [
-                    ChoiceChip(
-                      label: const Text('In 1 hr'),
-                      selected: false,
-                      onSelected: (_) => setState(
-                        () => _reminderAt =
-                            DateTime.now().add(const Duration(hours: 1)),
+                    _ReminderChip(
+                      label: 'In 1 hour',
+                      selected: _selectedReminderPreset == '1h',
+                      onTap: () => _togglePreset(
+                        '1h',
+                        DateTime.now().add(const Duration(hours: 1)),
                       ),
                     ),
-                    ChoiceChip(
-                      label: const Text('Tonight 8 PM'),
-                      selected: false,
-                      onSelected: (_) =>
-                          setState(() => _reminderAt = _tonightAt8()),
+                    _ReminderChip(
+                      label: 'Tonight, 8 PM',
+                      selected: _selectedReminderPreset == '8pm',
+                      onTap: () => _togglePreset('8pm', _tonightAt8()),
                     ),
-                    ChoiceChip(
-                      label: const Text('Tomorrow 9 AM'),
-                      selected: false,
-                      onSelected: (_) =>
-                          setState(() => _reminderAt = _tomorrowAt9()),
+                    _ReminderChip(
+                      label: 'Tomorrow, 9 AM',
+                      selected: _selectedReminderPreset == '9am',
+                      onTap: () => _togglePreset('9am', _tomorrowAt9()),
                     ),
-                    ActionChip(
-                      avatar: const Icon(Icons.schedule_rounded, size: 16),
-                      label: Text(
-                        _reminderAt != null
-                            ? _formatReminderShort(_reminderAt!)
-                            : 'Custom',
-                      ),
-                      onPressed: _pickCustomReminder,
+                    _ReminderChip(
+                      label: _selectedReminderPreset == 'custom' &&
+                              _reminderAt != null
+                          ? LinkIntelligence.friendlyReminderLabel(_reminderAt!)
+                          : 'Pick time',
+                      selected: _selectedReminderPreset == 'custom',
+                      icon: Icons.schedule_rounded,
+                      onTap: _pickCustomReminder,
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                if (_reminderAt != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'We’ll nudge you ${LinkIntelligence.friendlyReminderLabel(_reminderAt!)}.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                const Divider(),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _isPrivate,
-                  onChanged: (v) => setState(() => _isPrivate = v),
+                  onChanged: (v) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _isPrivate = v);
+                  },
                   secondary: Icon(
                     _isPrivate ? Icons.lock_rounded : Icons.lock_open_rounded,
-                    color: _isPrivate ? theme.colorScheme.primary : null,
+                    color: _isPrivate
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
                   ),
                   title: const Text(
-                    'Private Vault (Biometric Lock)',
-                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    'Keep private',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
                   ),
-                  subtitle: const Text(
-                    'Hide from main list & require fingerprint/PIN',
-                    style: TextStyle(fontSize: 12),
+                  subtitle: Text(
+                    'Hidden behind your fingerprint or screen lock',
+                    style: theme.textTheme.bodySmall,
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
-                  height: 50,
-                  child: FilledButton.icon(
+                  height: 52,
+                  child: FilledButton(
                     onPressed: _submit,
                     style: FilledButton.styleFrom(
+                      backgroundColor: theme.colorScheme.onSurface,
+                      foregroundColor: theme.colorScheme.surface,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    icon: Icon(
-                      isEditing ? Icons.check_rounded : Icons.bookmark_add_rounded,
-                    ),
-                    label: Text(
-                      isEditing ? 'Update Link' : 'Save Link',
+                    child: Text(
+                      isEditing ? 'Save changes' : 'Save link',
                       style: const TextStyle(
                         fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -560,6 +695,48 @@ class _AddEditLinkSheetState extends State<AddEditLinkSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ReminderChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final IconData? icon;
+  final VoidCallback onTap;
+
+  const _ReminderChip({
+    required this.label,
+    required this.selected,
+    this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ChoiceChip(
+      avatar: icon != null
+          ? Icon(
+              icon,
+              size: 15,
+              color: selected
+                  ? theme.colorScheme.onPrimary
+                  : theme.colorScheme.onSurfaceVariant,
+            )
+          : null,
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      selectedColor: theme.colorScheme.primary,
+      labelStyle: TextStyle(
+        fontSize: 13,
+        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+        color: selected
+            ? theme.colorScheme.onPrimary
+            : theme.colorScheme.onSurface,
+      ),
+      onSelected: (_) => onTap(),
     );
   }
 }

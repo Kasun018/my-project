@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:linkvault/main.dart';
 import 'package:linkvault/models/link_item.dart';
+import 'package:linkvault/services/link_intelligence.dart';
 
 void main() {
   group('UrlHelper', () {
@@ -48,6 +49,116 @@ void main() {
       expect(
         UrlHelper.suggestTitleFromUrl('https://docs.flutter.dev/get-started'),
         'Docs — Get started',
+      );
+    });
+  });
+
+  group('LinkIntelligence', () {
+    test('suggests appropriate folder for known sites and custom folders', () {
+      const custom = LinkCategory(
+        id: 'cat_recipes',
+        name: 'Recipes',
+        colorValue: 0xFF3E6E4E,
+        iconKey: 'folder',
+      );
+      final categories = [...LinkCategory.defaults, custom];
+
+      expect(
+        LinkIntelligence.suggestCategoryId(
+          'https://www.youtube.com/watch?v=abc',
+          categories: categories,
+        ),
+        'entertainment',
+      );
+      expect(
+        LinkIntelligence.suggestCategoryId(
+          'https://docs.flutter.dev/ui',
+          categories: categories,
+        ),
+        'study',
+      );
+      expect(
+        LinkIntelligence.suggestCategoryId(
+          'https://github.com/Kasun018/my-project',
+          categories: categories,
+        ),
+        'tools',
+      );
+      expect(
+        LinkIntelligence.suggestCategoryId(
+          'https://example.org/best-pasta-recipes',
+          categories: categories,
+        ),
+        'cat_recipes',
+      );
+    });
+
+    test('cleans noisy trailing suffixes from fetched page titles', () {
+      expect(
+        LinkIntelligence.cleanPageTitle('Calm UI Design - YouTube'),
+        'Calm UI Design',
+      );
+      expect(
+        LinkIntelligence.cleanPageTitle('(4) Messages | LinkedIn'),
+        'Messages',
+      );
+    });
+
+    test('formats friendly relative timestamps', () {
+      final now = DateTime(2027, 1, 2, 14, 0);
+      expect(
+        LinkIntelligence.friendlyRelativeTime(
+          DateTime(2027, 1, 2, 13, 59, 40),
+          now: now,
+        ),
+        'Just now',
+      );
+      expect(
+        LinkIntelligence.friendlyRelativeTime(
+          DateTime(2027, 1, 2, 13, 40),
+          now: now,
+        ),
+        '20m ago',
+      );
+      expect(
+        LinkIntelligence.friendlyRelativeTime(
+          DateTime(2027, 1, 1, 18, 0),
+          now: now,
+        ),
+        'Yesterday',
+      );
+      expect(
+        LinkIntelligence.friendlyRelativeTime(
+          DateTime(2026, 12, 20, 9, 0),
+          now: now,
+        ),
+        'Dec 20, 2026',
+      );
+    });
+
+    test('supports natural smart search keywords', () {
+      final now = DateTime(2027, 1, 2, 14, 0);
+      final pinnedToday = LinkItem(
+        id: '1',
+        title: 'HCI Principles',
+        url: 'https://nngroup.com/articles/ten-usability-heuristics/',
+        note: 'Good reference',
+        isFavorite: true,
+        createdAt: DateTime(2027, 1, 2, 9, 0),
+        updatedAt: DateTime(2027, 1, 2, 9, 0),
+      );
+
+      expect(
+        LinkIntelligence.matchesSmartQuery(pinnedToday, 'Study', 'today pinned', now: now),
+        isTrue,
+      );
+      expect(
+        LinkIntelligence.matchesSmartQuery(pinnedToday, 'Study', 'yesterday', now: now),
+        isFalse,
+      );
+      expect(
+        LinkIntelligence.matchesSmartQuery(pinnedToday, 'Study', 'notes heuristics', now: now),
+        isTrue,
       );
     });
   });
@@ -103,7 +214,7 @@ void main() {
     });
   });
 
-  testWidgets('LinkVault renders empty state and adds a link', (tester) async {
+  testWidgets('LinkVault renders empty state, selects reminder, and adds a link', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const LinkVaultApp());
     await tester.pumpAndSettle();
@@ -114,7 +225,7 @@ void main() {
     await tester.tap(find.text('Add Link').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('Save New Link'), findsOneWidget);
+    expect(find.text('Save a link'), findsOneWidget);
     await tester.enterText(
       find.byType(TextFormField).at(0),
       'https://flutter.dev',
@@ -123,11 +234,42 @@ void main() {
       find.byType(TextFormField).at(1),
       'Flutter Home',
     );
-    await tester.ensureVisible(find.text('Save Link'));
-    await tester.tap(find.text('Save Link'));
+
+    await tester.ensureVisible(find.text('In 1 hour'));
+    await tester.tap(find.text('In 1 hour'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('We’ll nudge you'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Save link'));
+    await tester.tap(find.text('Save link'));
     await tester.pumpAndSettle();
 
     expect(find.text('Flutter Home'), findsOneWidget);
     expect(find.text('Chrome'), findsOneWidget);
+  });
+
+  testWidgets('Settings sheet stays open while toggling switches', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const LinkVaultApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Privacy & lock'), findsOneWidget);
+
+    final hideToggle = find.text('Hide previews & screenshots');
+    await tester.ensureVisible(hideToggle);
+    await tester.tap(hideToggle);
+    await tester.pumpAndSettle();
+
+    // Sheet remains visible after toggling.
+    expect(find.text('Settings'), findsOneWidget);
+    final footer = find.text('LinkVault v1.2.0 · Encrypted on your phone');
+    await tester.scrollUntilVisible(
+      footer,
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(footer, findsOneWidget);
   });
 }

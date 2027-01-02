@@ -57,42 +57,42 @@ class LinkCategory {
     LinkCategory(
       id: 'general',
       name: 'General',
-      colorValue: 0xFF4F46E5,
+      colorValue: 0xFF57534E, // Warm stone
       iconKey: 'folder',
       isDefault: true,
     ),
     LinkCategory(
       id: 'work',
       name: 'Work',
-      colorValue: 0xFF0284C7,
+      colorValue: 0xFF2B6478, // Muted slate blue
       iconKey: 'work',
       isDefault: true,
     ),
     LinkCategory(
       id: 'study',
       name: 'Study',
-      colorValue: 0xFF0D9488,
+      colorValue: 0xFF1E5C52, // Deep sage teal
       iconKey: 'school',
       isDefault: true,
     ),
     LinkCategory(
       id: 'personal',
       name: 'Personal',
-      colorValue: 0xFF9333EA,
+      colorValue: 0xFF7E5A4E, // Warm clay
       iconKey: 'person',
       isDefault: true,
     ),
     LinkCategory(
       id: 'entertainment',
       name: 'Media',
-      colorValue: 0xFFE11D48,
+      colorValue: 0xFFA4484B, // Muted terracotta rose
       iconKey: 'play',
       isDefault: true,
     ),
     LinkCategory(
       id: 'tools',
       name: 'Tools',
-      colorValue: 0xFFD97706,
+      colorValue: 0xFFB06D28, // Warm ochre
       iconKey: 'build',
       isDefault: true,
     ),
@@ -100,15 +100,15 @@ class LinkCategory {
 }
 
 const List<int> categoryColorPalette = [
-  0xFF4F46E5, // Indigo
-  0xFF0284C7, // Sky
-  0xFF0D9488, // Teal
-  0xFF16A34A, // Green
-  0xFF9333EA, // Purple
-  0xFFE11D48, // Rose
-  0xFFD97706, // Amber
-  0xFFEA580C, // Orange
-  0xFF475569, // Slate
+  0xFF1E5C52, // Sage teal
+  0xFF2B6478, // Slate blue
+  0xFF3E6E4E, // Moss green
+  0xFFB06D28, // Warm ochre
+  0xFFA4484B, // Muted rose
+  0xFF7E5A4E, // Warm clay
+  0xFF5E548E, // Soft slate plum
+  0xFF57534E, // Warm stone
+  0xFF334155, // Deep slate
 ];
 
 const Map<String, IconData> categoryIcons = {
@@ -404,14 +404,14 @@ class UrlHelper {
 
   static Color avatarColorForHost(String host) {
     final palette = [
-      const Color(0xFF4F46E5),
-      const Color(0xFF0284C7),
-      const Color(0xFF0D9488),
-      const Color(0xFF9333EA),
-      const Color(0xFFE11D48),
-      const Color(0xFFD97706),
-      const Color(0xFF2563EB),
-      const Color(0xFF059669),
+      const Color(0xFF1E5C52), // Sage teal
+      const Color(0xFF2B6478), // Slate blue
+      const Color(0xFF3E6E4E), // Moss green
+      const Color(0xFF7E5A4E), // Warm clay
+      const Color(0xFFA4484B), // Muted rose
+      const Color(0xFFB06D28), // Warm ochre
+      const Color(0xFF57534E), // Warm stone
+      const Color(0xFF475569), // Slate
     ];
     final hash = host.codeUnits.fold<int>(0, (acc, c) => acc + c * 31);
     return palette[hash.abs() % palette.length];

@@ -1,8 +1,10 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/link_item.dart';
+import '../services/link_intelligence.dart';
 import '../services/native_service.dart';
 import '../services/storage_service.dart';
+import '../theme/app_theme.dart';
 import '../widgets/add_edit_link_sheet.dart';
 import '../widgets/link_card.dart';
 import '../widgets/lock_screen.dart';
@@ -331,11 +333,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       }
 
       if (query.isNotEmpty) {
-        final catName = _categoryForId(item.categoryId).name.toLowerCase();
-        return item.title.toLowerCase().contains(query) ||
-            item.url.toLowerCase().contains(query) ||
-            item.note.toLowerCase().contains(query) ||
-            catName.contains(query);
+        final catName = _categoryForId(item.categoryId).name;
+        return LinkIntelligence.matchesSmartQuery(item, catName, query);
       }
       return true;
     }).toList();
@@ -468,43 +467,66 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _quickSetReminder(LinkItem item) async {
     final choice = await showModalBottomSheet<String>(
       context: context,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 12),
-            ListTile(
-              leading: const Icon(Icons.schedule_rounded),
-              title: const Text('In 1 hour'),
-              onTap: () => Navigator.of(ctx).pop('1h'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.nightlight_round),
-              title: const Text('Tonight at 8:00 PM'),
-              onTap: () => Navigator.of(ctx).pop('8pm'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.wb_sunny_outlined),
-              title: const Text('Tomorrow at 9:00 AM'),
-              onTap: () => Navigator.of(ctx).pop('9am'),
-            ),
-            if (item.hasActiveReminder)
-              ListTile(
-                leading: Icon(
-                  Icons.notifications_off_outlined,
-                  color: Theme.of(ctx).colorScheme.error,
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        return SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 12),
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.outline,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
                 ),
-                title: Text(
-                  'Clear reminder',
-                  style: TextStyle(color: Theme.of(ctx).colorScheme.error),
-                ),
-                onTap: () => Navigator.of(ctx).pop('clear'),
               ),
-            const SizedBox(height: 12),
-          ],
-        ),
-      ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+                child: Text(
+                  'Remind me later',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.schedule_rounded),
+                title: const Text('In 1 hour'),
+                onTap: () => Navigator.of(ctx).pop('1h'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.nightlight_outlined),
+                title: const Text('Tonight, 8:00 PM'),
+                onTap: () => Navigator.of(ctx).pop('8pm'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.wb_sunny_outlined),
+                title: const Text('Tomorrow, 9:00 AM'),
+                onTap: () => Navigator.of(ctx).pop('9am'),
+              ),
+              if (item.hasActiveReminder) ...[
+                const Divider(indent: 56),
+                ListTile(
+                  leading: Icon(
+                    Icons.notifications_off_outlined,
+                    color: theme.colorScheme.error,
+                  ),
+                  title: Text(
+                    'Remove reminder',
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                  onTap: () => Navigator.of(ctx).pop('clear'),
+                ),
+              ],
+              const SizedBox(height: 12),
+            ],
+          ),
+        );
+      },
     );
     if (choice == null || !mounted) return;
     final now = DateTime.now();
@@ -541,12 +563,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _copyLink(String url) async {
     await Clipboard.setData(ClipboardData(text: url));
     if (!mounted) return;
-    _showSnack('Link copied to clipboard');
+    _showSnack('Address copied');
   }
 
   Future<void> _deleteLink(LinkItem item) async {
     final index = _links.indexWhere((l) => l.id == item.id);
     if (index == -1) return;
+    HapticFeedback.lightImpact();
     setState(() {
       _links.removeAt(index);
     });
@@ -554,7 +577,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await _storage.saveLinks(_links);
     if (!mounted) return;
     _showSnack(
-      'Deleted "${item.title}"',
+      'Removed "${item.title}"',
       action: SnackBarAction(
         label: 'Undo',
         onPressed: () async {
@@ -642,25 +665,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final dupLocation = dup.isPrivate
           ? 'Private Vault'
           : _categoryForId(dup.categoryId).name;
+      final savedWhen = LinkIntelligence.friendlyRelativeTime(dup.createdAt);
       final action = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Duplicate Link Found'),
+          title: const Text('Already in your vault'),
           content: Text(
-            'This URL is already saved as "${dup.title}" in $dupLocation.',
+            'You saved this link as “${dup.title}” in $dupLocation ($savedWhen).',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop('cancel'),
-              child: const Text('Cancel'),
+              child: const Text('Keep existing'),
             ),
             TextButton(
               onPressed: () => Navigator.of(ctx).pop('save_new'),
-              child: const Text('Save Anyway'),
+              child: const Text('Save copy'),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop('update'),
-              child: const Text('Update Existing'),
+              child: const Text('Update it'),
             ),
           ],
         ),
@@ -1063,19 +1087,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       _showSnack(
         addedLinks == 0 && addedCategories == 0
-            ? 'Backup imported — all links already exist'
-            : 'Imported $addedLinks links and $addedCategories categories',
+            ? 'Everything in that backup is already here'
+            : 'Added $addedLinks ${addedLinks == 1 ? 'link' : 'links'} and $addedCategories ${addedCategories == 1 ? 'folder' : 'folders'}',
       );
     } catch (_) {
       if (!mounted) return;
-      _showSnack('Invalid JSON backup file');
+      _showSnack('That file doesn’t look like a LinkVault backup');
     }
   }
 
   Future<void> _confirmClearAllLinks() async {
     if (_links.any((l) => l.isPrivate)) {
       final ok = await _ensurePrivateAccess(
-        reason: 'Verify identity before clearing links',
+        reason: 'Verify identity before deleting links',
       );
       if (!ok || !mounted) return;
     }
@@ -1083,14 +1107,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Clear all links?'),
+        title: const Text('Delete all saved links?'),
         content: Text(
-          'This will remove all ${_links.length} saved links. Consider exporting an encrypted backup first.',
+          'This removes all ${_links.length} links from this phone. Make an encrypted backup first if you might want them back.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+            child: const Text('Keep links'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -1098,7 +1122,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               foregroundColor: Theme.of(ctx).colorScheme.onError,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Clear all'),
+            child: const Text('Delete all'),
           ),
         ],
       ),
@@ -1114,26 +1138,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _selectedFilter = 'all';
     });
     await _storage.saveLinks(_links);
-    if (mounted) _showSnack('All links cleared');
+    if (mounted) _showSnack('All saved links removed');
   }
 
-  Future<void> _handleAppLockToggle(bool enable) async {
+  Future<bool> _handleAppLockToggle(bool enable) async {
     if (enable) {
       final canAuth = await _native.canAuthenticate();
       if (!canAuth) {
         if (mounted) {
-          _showSnack('Set a fingerprint or screen lock in Android Settings first');
+          _showSnack('Turn on a fingerprint or screen lock in phone Settings first');
         }
-        return;
+        return false;
       }
     }
     _isAuthenticating = true;
     final res = await _native.authenticate(
-      title: enable ? 'Enable App Lock' : 'Disable App Lock',
-      subtitle: 'Verify your identity',
+      title: enable ? 'Turn on app lock' : 'Turn off app lock',
+      subtitle: 'Confirm it’s you',
     );
     _isAuthenticating = false;
-    if (!mounted || !res.success) return;
+    if (!mounted || !res.success) return false;
 
     setState(() {
       _appLockEnabled = enable;
@@ -1147,18 +1171,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await _native.setPrivacyScreen(true);
     }
     if (mounted) {
-      _showSnack(enable ? 'App Lock enabled' : 'App Lock disabled');
+      _showSnack(enable ? 'App lock is on' : 'App lock is off');
     }
+    return true;
   }
 
   Future<void> _selectFilter(String filterId) async {
     if (filterId == 'private') {
       final ok = await _ensurePrivateAccess(
-        reason: 'Verify to open Private Vault',
+        reason: 'Confirm it’s you to open your private links',
       );
       if (!ok || !mounted) return;
     }
     setState(() => _selectedFilter = filterId);
+  }
+
+  void _lockPrivateVault() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _privateVaultUnlocked = false;
+      if (_selectedFilter == 'private') {
+        _selectedFilter = 'all';
+      }
+    });
+    _showSnack('Private links locked');
   }
 
   void _openSettingsSheet() {
@@ -1177,10 +1213,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         totalLinks: _links.length,
         privateLinks: _links.where((l) => l.isPrivate).length,
         totalCategories: _categories.length,
-        onThemeModeChanged: (mode) {
-          widget.onThemeModeChanged(mode);
-          Navigator.of(context).pop();
-        },
+        onThemeModeChanged: widget.onThemeModeChanged,
         onClipboardAutoDetectChanged: (enabled) async {
           setState(() => _clipboardAutoDetect = enabled);
           await _storage.saveClipboardAutoDetect(enabled);
@@ -1189,37 +1222,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           } else {
             setState(() => _detectedClipboardUrl = null);
           }
-          if (mounted) Navigator.of(context).pop();
         },
         onOpenInChromeChanged: (enabled) async {
           setState(() => _openInChromeByDefault = enabled);
           await _storage.saveOpenInChromeByDefault(enabled);
-          if (mounted) Navigator.of(context).pop();
         },
         onCleanTrackingChanged: (enabled) async {
           setState(() => _cleanTrackingUrls = enabled);
           await _storage.saveCleanTrackingUrls(enabled);
-          if (mounted) Navigator.of(context).pop();
         },
         onAutoFetchTitleChanged: (enabled) async {
           setState(() => _autoFetchTitle = enabled);
           await _storage.saveAutoFetchTitle(enabled);
-          if (mounted) Navigator.of(context).pop();
         },
-        onAppLockChanged: (enabled) async {
-          Navigator.of(context).pop();
-          await _handleAppLockToggle(enabled);
-        },
+        onAppLockChanged: _handleAppLockToggle,
         onPrivacyScreenChanged: (enabled) async {
           setState(() => _privacyScreenEnabled = enabled);
           await _storage.savePrivacyScreenEnabled(enabled);
           await _native.setPrivacyScreen(enabled);
-          if (mounted) Navigator.of(context).pop();
         },
         onAutoLockTimeoutChanged: (timeout) async {
           setState(() => _autoLockTimeout = timeout);
           await _storage.saveAutoLockTimeout(timeout);
-          if (mounted) Navigator.of(context).pop();
         },
         onExportEncryptedBackup: _exportEncryptedBackup,
         onExportJsonFile: _exportBackupFile,
@@ -1260,39 +1284,48 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final favoriteCount =
         _links.where((l) => !l.isPrivate && l.isFavorite).length;
     final privateCount = _links.where((l) => l.isPrivate).length;
+    final reminderCount =
+        _links.where((l) => !l.isPrivate && l.hasActiveReminder).length;
+
+    final suggestedClipboardCat = _detectedClipboardUrl == null
+        ? null
+        : (() {
+            final id = LinkIntelligence.suggestCategoryId(
+              _detectedClipboardUrl!,
+              categories: _categories,
+            );
+            return id == null
+                ? null
+                : _categories.where((c) => c.id == id).firstOrNull;
+          })();
+
+    final subtitle = LinkIntelligence.calmSubtitle(
+      publicCount: publicCount,
+      pinnedCount: favoriteCount,
+      reminderCount: reminderCount,
+    );
 
     return Scaffold(
       body: SafeArea(
         child: CustomScrollView(
           slivers: [
-            // Header
+            // Calm editorial header
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
                 child: Row(
                   children: [
                     Container(
-                      width: 42,
-                      height: 42,
+                      width: 38,
+                      height: 38,
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF4F46E5), Color(0xFF0D9488)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(13),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF4F46E5).withValues(alpha: 0.25),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
+                        color: AppTheme.softAccentSurface(context),
+                        borderRadius: BorderRadius.circular(11),
                       ),
-                      child: const Icon(
-                        Icons.link_rounded,
-                        color: Colors.white,
-                        size: 24,
+                      child: Icon(
+                        Icons.bookmark_rounded,
+                        color: theme.colorScheme.primary,
+                        size: 20,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -1304,49 +1337,58 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             children: [
                               Text(
                                 'LinkVault',
-                                style: theme.textTheme.titleLarge?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.3,
-                                ),
+                                style: theme.textTheme.titleLarge,
                               ),
                               if (_appLockEnabled || _privacyScreenEnabled) ...[
                                 const SizedBox(width: 6),
-                                Icon(
-                                  Icons.verified_user_rounded,
-                                  size: 17,
-                                  color: theme.colorScheme.secondary,
+                                Tooltip(
+                                  message: _appLockEnabled
+                                      ? 'App lock is on'
+                                      : 'Privacy screen is on',
+                                  child: Icon(
+                                    Icons.verified_user_outlined,
+                                    size: 16,
+                                    color: theme.colorScheme.primary,
+                                  ),
                                 ),
                               ],
                             ],
                           ),
+                          const SizedBox(height: 1),
                           Text(
-                            '$publicCount ${publicCount == 1 ? 'link' : 'links'} · $favoriteCount pinned',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w500,
-                            ),
+                            subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall,
                           ),
                         ],
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Paste copied link',
-                      onPressed: _quickSaveFromClipboard,
-                      icon: const Icon(Icons.content_paste_go_rounded),
-                    ),
-                    IconButton(
-                      tooltip: isDark ? 'Light mode' : 'Dark mode',
-                      onPressed: _cycleThemeModeQuick,
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      tooltip: isDark ? 'Switch to light' : 'Switch to dark',
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        _cycleThemeModeQuick();
+                      },
                       icon: Icon(
                         isDark
-                            ? Icons.light_mode_rounded
-                            : Icons.dark_mode_rounded,
+                            ? Icons.light_mode_outlined
+                            : Icons.dark_mode_outlined,
+                        size: 22,
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Settings & Security',
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      tooltip: 'Settings',
                       onPressed: _openSettingsSheet,
-                      icon: const Icon(Icons.tune_rounded),
+                      icon: const Icon(Icons.tune_rounded, size: 22),
                     ),
                   ],
                 ),
@@ -1356,21 +1398,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             // Search & Sort row
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
                 child: Row(
                   children: [
                     Expanded(
                       child: TextField(
                         controller: _searchController,
+                        textInputAction: TextInputAction.search,
                         decoration: InputDecoration(
-                          hintText: 'Search links, notes, or folders...',
-                          prefixIcon: const Icon(Icons.search_rounded),
+                          hintText: 'Search links, notes, or “today”…',
+                          prefixIcon: const Icon(Icons.search_rounded, size: 20),
                           suffixIcon: _searchQuery.isNotEmpty
                               ? IconButton(
-                                  icon: const Icon(Icons.close_rounded, size: 20),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                  },
+                                  tooltip: 'Clear search',
+                                  icon: const Icon(Icons.close_rounded, size: 19),
+                                  onPressed: _searchController.clear,
                                 )
                               : null,
                           contentPadding: const EdgeInsets.symmetric(
@@ -1382,20 +1424,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                     const SizedBox(width: 8),
                     Container(
+                      height: 48,
+                      width: 48,
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF18223A) : Colors.white,
+                        color: theme.colorScheme.surface,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: isDark
-                              ? const Color(0xFF2B3957)
-                              : const Color(0xFFDDE3EE),
+                          color: AppTheme.subtleBorder(context),
                         ),
                       ),
                       child: PopupMenuButton<LinkSortOrder>(
-                        tooltip: 'Sort links',
-                        icon: const Icon(Icons.sort_rounded),
+                        tooltip: 'Sort order',
+                        icon: const Icon(Icons.swap_vert_rounded, size: 21),
                         initialValue: _sortOrder,
                         onSelected: (order) async {
+                          HapticFeedback.selectionClick();
                           setState(() => _sortOrder = order);
                           await _storage.saveSortOrder(order);
                         },
@@ -1414,8 +1457,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                           ? theme.colorScheme.primary
                                           : Colors.transparent,
                                     ),
-                                    const SizedBox(width: 8),
-                                    Text(o.label),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                      o.label,
+                                      style: TextStyle(
+                                        fontWeight: o == _sortOrder
+                                            ? FontWeight.w600
+                                            : FontWeight.w400,
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -1428,13 +1478,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
 
-            // Copied clipboard link banner
+            // Gentle clipboard suggestion banner
             if (_detectedClipboardUrl != null)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                   child: _ClipboardBanner(
                     url: _detectedClipboardUrl!,
+                    suggestedCategory: suggestedClipboardCat,
                     onSave: () {
                       final url = _detectedClipboardUrl!;
                       _openAddEditSheet(
@@ -1448,7 +1499,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
 
-            // Filter Chips
+            // Calm unified filter pills
             SliverToBoxAdapter(
               child: SizedBox(
                 height: 44,
@@ -1457,28 +1508,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   children: [
                     _FilterChipItem(
-                      label: 'All ($publicCount)',
-                      icon: Icons.bookmarks_rounded,
+                      label: publicCount > 0 ? 'All · $publicCount' : 'All',
                       selected: _selectedFilter == 'all',
-                      color: theme.colorScheme.primary,
                       onTap: () => _selectFilter('all'),
                     ),
                     const SizedBox(width: 8),
                     _FilterChipItem(
-                      label: 'Favorites ($favoriteCount)',
-                      icon: Icons.star_rounded,
+                      label: favoriteCount > 0
+                          ? 'Pinned · $favoriteCount'
+                          : 'Pinned',
+                      dotColor: AppTheme.pinColor(context),
                       selected: _selectedFilter == 'favorites',
-                      color: const Color(0xFFF59E0B),
                       onTap: () => _selectFilter('favorites'),
                     ),
                     const SizedBox(width: 8),
                     _FilterChipItem(
-                      label: privateCount > 0 ? 'Private ($privateCount)' : 'Private',
+                      label: privateCount > 0
+                          ? 'Private · $privateCount'
+                          : 'Private',
                       icon: _privateVaultUnlocked
                           ? Icons.lock_open_rounded
-                          : Icons.lock_rounded,
+                          : Icons.lock_outline_rounded,
                       selected: _selectedFilter == 'private',
-                      color: const Color(0xFF0F766E),
                       onTap: () => _selectFilter('private'),
                     ),
                     const SizedBox(width: 8),
@@ -1487,16 +1538,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: _FilterChipItem(
-                          label: count > 0 ? '${cat.name} ($count)' : cat.name,
-                          icon: cat.icon,
+                          label: count > 0 ? '${cat.name} · $count' : cat.name,
+                          dotColor: cat.color,
                           selected: _selectedFilter == cat.id,
-                          color: cat.color,
                           onTap: () => _selectFilter(cat.id),
                         ),
                       );
                     }),
                     ActionChip(
-                      avatar: const Icon(Icons.add_rounded, size: 17),
+                      avatar: Icon(
+                        Icons.add_rounded,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                       label: const Text('Folders'),
                       onPressed: _openCategoriesSheet,
                     ),
@@ -1505,21 +1559,67 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
 
-            const SliverToBoxAdapter(child: SizedBox(height: 12)),
+            // Quiet Private Vault status & re-lock control when unlocked
+            if (_selectedFilter == 'private' && _privateVaultUnlocked)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.softAccentSurface(context),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.lock_open_rounded,
+                          size: 16,
+                          color: theme.colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Private links are unlocked',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _lockPrivateVault,
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: theme.colorScheme.primary,
+                          ),
+                          child: const Text(
+                            'Lock now',
+                            style: TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
 
-            // Main list or empty state
+            const SliverToBoxAdapter(child: SizedBox(height: 14)),
+
+            // Main list or tailored empty state
             if (filtered.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: _EmptyState(
+                  selectedFilter: _selectedFilter,
                   hasAnyLinks: _selectedFilter == 'private'
                       ? privateCount > 0
                       : publicCount > 0,
-                  isSearching: _searchQuery.trim().isNotEmpty,
+                  searchQuery: _searchQuery.trim(),
                   filterName: _selectedFilter == 'favorites'
-                      ? 'Favorites'
+                      ? 'Pinned'
                       : _selectedFilter == 'private'
-                          ? 'Private Vault'
+                          ? 'Private'
                           : _selectedFilter == 'all'
                               ? 'LinkVault'
                               : _categoryForId(_selectedFilter).name,
@@ -1533,7 +1633,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               )
             else
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
                 sliver: SliverList.builder(
                   itemCount: filtered.length,
                   itemBuilder: (context, index) {
@@ -1544,15 +1644,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       direction: DismissDirection.endToStart,
                       background: Container(
                         margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.only(right: 20),
+                        padding: const EdgeInsets.only(right: 22),
                         alignment: Alignment.centerRight,
                         decoration: BoxDecoration(
                           color: theme.colorScheme.errorContainer,
                           borderRadius: BorderRadius.circular(18),
                         ),
-                        child: Icon(
-                          Icons.delete_outline_rounded,
-                          color: theme.colorScheme.onErrorContainer,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Text(
+                              'Remove',
+                              style: TextStyle(
+                                color: theme.colorScheme.onErrorContainer,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.delete_outline_rounded,
+                              size: 20,
+                              color: theme.colorScheme.onErrorContainer,
+                            ),
+                          ],
                         ),
                       ),
                       onDismissed: (_) => _deleteLink(item),
@@ -1586,11 +1701,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openAddEditSheet(),
-        icon: const Icon(Icons.add_link_rounded),
+        onPressed: () {
+          HapticFeedback.selectionClick();
+          _openAddEditSheet();
+        },
+        icon: const Icon(Icons.add_rounded, size: 22),
         label: const Text(
           'Add Link',
-          style: TextStyle(fontWeight: FontWeight.w700),
+          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
         ),
       ),
     );
@@ -1599,49 +1717,81 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
 class _FilterChipItem extends StatelessWidget {
   final String label;
-  final IconData icon;
+  final IconData? icon;
+  final Color? dotColor;
   final bool selected;
-  final Color color;
   final VoidCallback onTap;
 
   const _FilterChipItem({
     required this.label,
-    required this.icon,
+    this.icon,
+    this.dotColor,
     required this.selected,
-    required this.color,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return ChoiceChip(
-      avatar: Icon(
+    final theme = Theme.of(context);
+    final fg = selected
+        ? theme.colorScheme.surface
+        : theme.colorScheme.onSurface;
+
+    Widget? avatar;
+    if (dotColor != null) {
+      avatar = Container(
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(
+          color: selected ? theme.colorScheme.surface : dotColor,
+          shape: BoxShape.circle,
+        ),
+      );
+    } else if (icon != null) {
+      avatar = Icon(
         icon,
-        size: 16,
-        color: selected ? Colors.white : color,
-      ),
+        size: 15,
+        color: selected
+            ? theme.colorScheme.surface
+            : theme.colorScheme.onSurfaceVariant,
+      );
+    }
+
+    return ChoiceChip(
+      avatar: avatar,
       label: Text(label),
       selected: selected,
       showCheckmark: false,
-      selectedColor: color,
-      labelStyle: TextStyle(
-        fontSize: 12.5,
-        fontWeight: FontWeight.w600,
-        color: selected ? Colors.white : null,
+      selectedColor: theme.colorScheme.onSurface,
+      backgroundColor: theme.colorScheme.surface,
+      side: BorderSide(
+        color: selected
+            ? theme.colorScheme.onSurface
+            : AppTheme.subtleBorder(context),
       ),
-      onSelected: (_) => onTap(),
+      labelStyle: TextStyle(
+        fontSize: 13,
+        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+        color: fg,
+      ),
+      onSelected: (_) {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
     );
   }
 }
 
 class _ClipboardBanner extends StatelessWidget {
   final String url;
+  final LinkCategory? suggestedCategory;
   final VoidCallback onSave;
   final VoidCallback onOpen;
   final VoidCallback onDismiss;
 
   const _ClipboardBanner({
     required this.url,
+    this.suggestedCategory,
     required this.onSave,
     required this.onOpen,
     required this.onDismiss,
@@ -1650,15 +1800,16 @@ class _ClipboardBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final compact = UrlHelper.compactDisplayUrl(url);
+    final hint = suggestedCategory == null
+        ? compact
+        : '$compact · looks like ${suggestedCategory!.name}';
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E2949) : const Color(0xFFEEF2FF),
+        color: AppTheme.softAccentSurface(context),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.35),
-        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1666,58 +1817,75 @@ class _ClipboardBanner extends StatelessWidget {
           Row(
             children: [
               Icon(
-                Icons.content_paste_rounded,
-                size: 18,
+                Icons.content_paste_go_rounded,
+                size: 17,
                 color: theme.colorScheme.primary,
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Copied link detected',
+                  'You copied a link',
                   style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
                     color: theme.colorScheme.primary,
                   ),
                 ),
               ),
               IconButton(
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                icon: const Icon(Icons.close_rounded, size: 18),
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                tooltip: 'Not now',
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: theme.colorScheme.primary,
+                ),
                 onPressed: onDismiss,
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            UrlHelper.compactDisplayUrl(url),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontWeight: FontWeight.w600,
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Text(
+              hint,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurface.withValues(alpha: 0.8),
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 11),
           Row(
             children: [
-              FilledButton.icon(
+              FilledButton(
                 onPressed: onSave,
                 style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  backgroundColor: theme.colorScheme.primary,
+                  foregroundColor: theme.colorScheme.onPrimary,
+                  minimumSize: const Size(0, 38),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
                 ),
-                icon: const Icon(Icons.bookmark_add_rounded, size: 17),
-                label: const Text('Save Link'),
+                child: const Text(
+                  'Save it',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
               ),
               const SizedBox(width: 8),
-              OutlinedButton.icon(
+              TextButton.icon(
                 onPressed: onOpen,
-                style: OutlinedButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
+                style: TextButton.styleFrom(
+                  foregroundColor: theme.colorScheme.primary,
+                  minimumSize: const Size(0, 38),
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                 ),
-                icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                label: const Text('Chrome'),
+                icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                label: const Text(
+                  'Open in Chrome',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
               ),
             ],
           ),
@@ -1728,16 +1896,18 @@ class _ClipboardBanner extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
+  final String selectedFilter;
   final bool hasAnyLinks;
-  final bool isSearching;
+  final String searchQuery;
   final String filterName;
   final VoidCallback onAddLink;
   final VoidCallback onPasteClipboard;
   final VoidCallback onResetFilters;
 
   const _EmptyState({
+    required this.selectedFilter,
     required this.hasAnyLinks,
-    required this.isSearching,
+    required this.searchQuery,
     required this.filterName,
     required this.onAddLink,
     required this.onPasteClipboard,
@@ -1747,53 +1917,73 @@ class _EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isSearching = searchQuery.isNotEmpty;
+
+    String title;
+    String body;
+    IconData icon;
+
+    if (isSearching) {
+      icon = Icons.search_off_rounded;
+      title = 'Nothing matches “$searchQuery”';
+      body = 'Try a shorter word, a site name, or “today” or “pinned”.';
+    } else if (selectedFilter == 'favorites') {
+      icon = Icons.star_outline_rounded;
+      title = 'No pinned links yet';
+      body = 'Tap the star on any link you come back to often to keep it at the top.';
+    } else if (selectedFilter == 'private') {
+      icon = Icons.lock_outline_rounded;
+      title = 'Your private shelf is empty';
+      body = 'Mark a link as private when saving to keep it behind your fingerprint or screen lock.';
+    } else if (hasAnyLinks) {
+      icon = Icons.folder_open_rounded;
+      title = 'Nothing in $filterName yet';
+      body = 'Save a new link here, or switch back to see everything you’ve kept.';
+    } else {
+      icon = Icons.bookmark_border_rounded;
+      title = 'Save your first important link';
+      body = 'Keep articles, videos, and everyday websites in one calm place—ready to open in Chrome anytime.';
+    }
+
+    final showReset = isSearching || (selectedFilter != 'all' && hasAnyLinks);
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 40),
+      padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 44),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Container(
-            width: 74,
-            height: 74,
+            width: 64,
+            height: 64,
             decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.12),
+              color: theme.colorScheme.surfaceContainer,
               shape: BoxShape.circle,
             ),
             child: Icon(
-              isSearching
-                  ? Icons.search_off_rounded
-                  : Icons.bookmarks_outlined,
-              size: 36,
-              color: theme.colorScheme.primary,
+              icon,
+              size: 30,
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 20),
           Text(
-            hasAnyLinks
-                ? 'No matching links'
-                : 'Save your first important link',
+            title,
             textAlign: TextAlign.center,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
+            style: theme.textTheme.titleMedium?.copyWith(fontSize: 17.5),
           ),
           const SizedBox(height: 8),
           Text(
-            hasAnyLinks
-                ? 'Nothing found in $filterName. Try clearing your search or switching folders.'
-                : 'Organize websites, study notes, and handy links in one place and open them directly in Chrome anytime.',
+            body,
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
-              height: 1.4,
             ),
           ),
-          const SizedBox(height: 22),
-          if (hasAnyLinks)
-            FilledButton.tonalIcon(
+          const SizedBox(height: 24),
+          if (showReset)
+            FilledButton.tonal(
               onPressed: onResetFilters,
-              icon: const Icon(Icons.filter_alt_off_rounded),
-              label: const Text('Show all links'),
+              child: const Text('Show all links'),
             )
           else
             Wrap(
@@ -1803,13 +1993,24 @@ class _EmptyState extends StatelessWidget {
               children: [
                 FilledButton.icon(
                   onPressed: onAddLink,
-                  icon: const Icon(Icons.add_link_rounded),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: theme.colorScheme.onSurface,
+                    foregroundColor: theme.colorScheme.surface,
+                    minimumSize: const Size(0, 46),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                  ),
+                  icon: const Icon(Icons.add_rounded, size: 19),
                   label: const Text('Add Link'),
                 ),
                 OutlinedButton.icon(
                   onPressed: onPasteClipboard,
-                  icon: const Icon(Icons.content_paste_rounded),
-                  label: const Text('Paste Copied'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 46),
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    side: BorderSide(color: AppTheme.subtleBorder(context)),
+                  ),
+                  icon: const Icon(Icons.content_paste_rounded, size: 17),
+                  label: const Text('Paste copied'),
                 ),
               ],
             ),

@@ -75,33 +75,26 @@ jobs:
         run: |
           TAG="${{ steps.version.outputs.tag }}"
           APK_NAME="${{ steps.version.outputs.apk_name }}"
-          NOTES=$(cat <<'EOF'
+          if [ -f RELEASE_NOTES.md ]; then
+            NOTES_FILE="RELEASE_NOTES.md"
+          else
+            NOTES_FILE="release_notes_fallback.md"
+            cat > "$NOTES_FILE" <<'EOF'
           ## LinkVault Android Release
 
           Save, organize, search, and open your important website links directly in Google Chrome.
-
-          ### Highlights
-          - **Open in Chrome** with one tap (falls back to default browser if Chrome isn't installed)
-          - **Save right when copying a link**:
-            - Share sheet: **Share -> Save to LinkVault**
-            - Text selection popup: **Save to LinkVault**
-            - Auto-detect copied links on app open/resume
-            - Home screen icon shortcut: **Save Copied**
-          - **Categories / Folders** (default + custom colors & icons)
-          - **Search, Sort & Favorites (Pinned links)**
-          - **JSON Backup & Restore** (export/import file or copy/paste JSON)
-          - **Light, Dark & System themes**
 
           ### Install
           1. Download the `.apk` file below on your Android phone.
           2. Open it and allow **Install unknown apps** if prompted.
           3. Tap **Install** and open **LinkVault**.
           EOF
-          )
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_NAME" --clobber
+            gh release edit "$TAG" --title "LinkVault $TAG" --notes-file "$NOTES_FILE"
           else
             gh release create "$TAG" "$APK_NAME" \
               --title "LinkVault $TAG" \
-              --notes "$NOTES"
+              --notes-file "$NOTES_FILE"
           fi
